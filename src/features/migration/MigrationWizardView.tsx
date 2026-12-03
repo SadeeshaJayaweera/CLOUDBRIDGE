@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   planMigration,
+  startMigration,
   type AccountRecord,
   type MigrationConflictPolicy,
   type MigrationPlanPreview,
@@ -15,6 +16,7 @@ import { formatBytes } from "@/lib/utils";
 
 interface MigrationWizardViewProps {
   accounts: AccountRecord[];
+  onMigrationStarted?: () => Promise<void>;
 }
 
 const PROVIDERS: Array<{ id: ProviderKind; label: string }> = [
@@ -23,7 +25,7 @@ const PROVIDERS: Array<{ id: ProviderKind; label: string }> = [
   { id: "mega", label: "MEGA" },
 ];
 
-export function MigrationWizardView({ accounts }: MigrationWizardViewProps) {
+export function MigrationWizardView({ accounts, onMigrationStarted }: MigrationWizardViewProps) {
   const [step, setStep] = useState(1);
   const [sourceProvider, setSourceProvider] = useState<ProviderKind>("onedrive");
   const [sourceAccountId, setSourceAccountId] = useState("");
@@ -267,8 +269,30 @@ export function MigrationWizardView({ accounts }: MigrationWizardViewProps) {
             ) : step < 8 ? (
               <Button onClick={() => setStep((s) => Math.min(8, s + 1))}>Next</Button>
             ) : (
-              <Button disabled title="Transfer execution arrives in Milestone 3">
-                Execute Migration (Milestone 3)
+              <Button
+                disabled={loading || !sourceAccountId || !destAccountId}
+                onClick={() => {
+                  setLoading(true);
+                  setError(null);
+                  void startMigration({
+                    sourceAccountId,
+                    sourcePath,
+                    destinationAccountId: destAccountId,
+                    destinationPath: destPath,
+                    conflictPolicy,
+                  })
+                    .then(async () => {
+                      if (onMigrationStarted) {
+                        await onMigrationStarted();
+                      }
+                    })
+                    .catch((err) =>
+                      setError(err instanceof Error ? err.message : "Failed to start migration")
+                    )
+                    .finally(() => setLoading(false));
+                }}
+              >
+                {loading ? "Starting..." : "Confirm & Start Migration"}
               </Button>
             )}
           </div>

@@ -5,8 +5,12 @@ use tauri::State;
 
 use crate::core::account_manager::AccountManager;
 use crate::core::cloud_explorer::CloudExplorer;
-use crate::db::{AccountRecord, ActivityLogEntry, DashboardSummary, DatabaseManager};
+use crate::db::{
+    AccountRecord, ActivityLogEntry, DashboardSummary, DatabaseManager, TransferItemRecord,
+    TransferRecord,
+};
 use crate::error::AppResult;
+use crate::migration::queue::TransferQueue;
 use crate::migration::{MigrationPlanPreview, MigrationPlanRequest, MigrationPlanner};
 use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
@@ -128,6 +132,47 @@ pub async fn plan_migration(
     request: MigrationPlanRequest,
 ) -> AppResult<MigrationPlanPreview> {
     planner.plan_migration(request).await
+}
+
+#[tauri::command]
+pub async fn start_migration(
+    planner: State<'_, MigrationPlanner>,
+    queue: State<'_, TransferQueue>,
+    request: MigrationPlanRequest,
+) -> AppResult<TransferRecord> {
+    let preview = planner.plan_migration(request.clone()).await?;
+    queue.enqueue(&request, &preview)
+}
+
+#[tauri::command]
+pub fn list_transfers(db: State<'_, Arc<DatabaseManager>>) -> AppResult<Vec<TransferRecord>> {
+    db.list_transfers()
+}
+
+#[tauri::command]
+pub fn list_transfer_items(
+    db: State<'_, Arc<DatabaseManager>>,
+    transfer_id: String,
+) -> AppResult<Vec<TransferItemRecord>> {
+    db.list_transfer_items(&transfer_id)
+}
+
+#[tauri::command]
+pub fn pause_transfer(queue: State<'_, TransferQueue>, transfer_id: String) -> AppResult<()> {
+    queue.pause_transfer(&transfer_id)
+}
+
+#[tauri::command]
+pub fn resume_transfer(
+    queue: State<'_, TransferQueue>,
+    transfer_id: String,
+) -> AppResult<TransferRecord> {
+    queue.resume_transfer(&transfer_id)
+}
+
+#[tauri::command]
+pub fn cancel_transfer(queue: State<'_, TransferQueue>, transfer_id: String) -> AppResult<()> {
+    queue.cancel_transfer(&transfer_id)
 }
 
 #[cfg(test)]
