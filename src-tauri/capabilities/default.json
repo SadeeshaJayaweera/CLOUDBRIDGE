@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal CloudBridge desktop capability with strict IPC boundaries",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
