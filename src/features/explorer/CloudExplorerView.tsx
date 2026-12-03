@@ -1,9 +1,15 @@
 import { useState } from "react";
-import { ChevronRight, File, Folder, FolderOpen, RefreshCw } from "lucide-react";
+import { ArrowUp, ChevronRight, File, Folder, FolderOpen, FolderPlus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { browseCloudFolder, type AccountRecord, type CloudItem } from "@/lib/tauri";
+import {
+  browseCloudFolder,
+  createCloudFolder,
+  extractErrorMessage,
+  type AccountRecord,
+  type CloudItem,
+} from "@/lib/tauri";
 import { formatBytes } from "@/lib/utils";
 
 interface CloudExplorerViewProps {
@@ -14,6 +20,7 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
   const [selectedAccountId, setSelectedAccountId] = useState<string>(accounts[0]?.id ?? "");
   const [currentPath, setCurrentPath] = useState("/");
   const [items, setItems] = useState<CloudItem[]>([]);
+  const [newFolderName, setNewFolderName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,10 +33,34 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
       setItems(page.items);
       setCurrentPath(path);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to list cloud folder");
+      setError(extractErrorMessage(err, "Failed to list cloud folder"));
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleCreateFolder(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (!trimmed || !selectedAccountId) return;
+    const target =
+      currentPath === "/" ? `/${trimmed}` : `${currentPath.replace(/\/$/, "")}/${trimmed}`;
+    setError(null);
+    try {
+      await createCloudFolder(selectedAccountId, target);
+      setNewFolderName("");
+      await loadFolder(selectedAccountId, currentPath);
+    } catch (err) {
+      setError(extractErrorMessage(err, "Failed to create folder"));
+    }
+  }
+
+  function goUp() {
+    if (currentPath === "/") return;
+    const parts = currentPath.split("/").filter(Boolean);
+    parts.pop();
+    const parent = parts.length === 0 ? "/" : `/${parts.join("/")}`;
+    void loadFolder(selectedAccountId, parent);
   }
 
   if (accounts.length === 0) {
@@ -46,14 +77,39 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
     );
   }
 
+  const segments = currentPath.split("/").filter(Boolean);
+
   return (
     <Card>
       <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-4">
-        <div>
+        <div className="space-y-1">
           <CardTitle>Cloud Explorer</CardTitle>
-          <CardDescription>Path: {currentPath}</CardDescription>
+          <CardDescription className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void loadFolder(selectedAccountId, "/")}
+              className="hover:underline cursor-pointer font-medium"
+            >
+              Root
+            </button>
+            {segments.map((seg, idx) => {
+              const segPath = `/${segments.slice(0, idx + 1).join("/")}`;
+              return (
+                <span key={segPath} className="inline-flex items-center gap-1">
+                  <ChevronRight className="h-3 w-3" />
+                  <button
+                    type="button"
+                    onClick={() => void loadFolder(selectedAccountId, segPath)}
+                    className="hover:underline cursor-pointer"
+                  >
+                    {seg}
+                  </button>
+                </span>
+              );
+            })}
+          </CardDescription>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="Select cloud account"
             value={selectedAccountId}
@@ -70,6 +126,15 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
             ))}
           </select>
           <Button
+            variant="outline"
+            size="sm"
+            disabled={loading || currentPath === "/"}
+            onClick={goUp}
+          >
+            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+            Up
+          </Button>
+          <Button
             variant="secondary"
             size="sm"
             disabled={loading || !selectedAccountId}
@@ -80,8 +145,23 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
           </Button>
         </div>
       </CardHeader>
-      <CardContent>
-        {error ? <p className="mb-3 text-xs text-red-500">{error}</p> : null}
+      <CardContent className="space-y-4">
+        <form onSubmit={(e) => void handleCreateFolder(e)} className="flex gap-2">
+          <input
+            type="text"
+            value={newFolderName}
+            onChange={(e) => setNewFolderName(e.target.value)}
+            placeholder="New folder name..."
+            className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-1.5 text-sm"
+          />
+          <Button type="submit" variant="secondary" size="sm" disabled={!newFolderName.trim()}>
+            <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            Create Folder
+          </Button>
+        </form>
+
+        {error ? <p className="text-xs text-red-500">{error}</p> : null}
+
         {items.length === 0 ? (
           <EmptyState
             icon={FolderOpen}

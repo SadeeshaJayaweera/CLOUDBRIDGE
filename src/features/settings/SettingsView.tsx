@@ -1,6 +1,15 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckCircle2, Monitor, Moon, Sun } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ThemePreference } from "@/hooks/useTheme";
+import {
+  checkRcloneStatus,
+  getSetting,
+  isTauriRuntime,
+  setSetting,
+  type RcloneStatus,
+} from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
 interface SettingsViewProps {
@@ -31,6 +40,28 @@ const OPTIONS: Array<{ value: ThemePreference; label: string; description: strin
   ];
 
 export function SettingsView({ theme, onThemeChange }: SettingsViewProps) {
+  const [rcloneStatus, setRcloneStatus] = useState<RcloneStatus | null>(null);
+  const [concurrency, setConcurrency] = useState("4");
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void checkRcloneStatus()
+      .then(setRcloneStatus)
+      .catch(() => setRcloneStatus(null));
+    void getSetting("transfer.concurrency")
+      .then((v) => {
+        if (v) setConcurrency(v);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  function handleConcurrencyChange(val: string) {
+    setConcurrency(val);
+    if (isTauriRuntime()) {
+      void setSetting("transfer.concurrency", val).catch(() => undefined);
+    }
+  }
+
   return (
     <div className="max-w-2xl space-y-6">
       <Card>
@@ -75,6 +106,51 @@ export function SettingsView({ theme, onThemeChange }: SettingsViewProps) {
                 </button>
               );
             })}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Transfer Engine & Concurrency</CardTitle>
+          <CardDescription>
+            Configure parallel file transfers and inspect the bundled Rclone sidecar.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <label htmlFor="concurrency-select" className="text-sm font-medium">
+              Max Parallel Transfers
+            </label>
+            <select
+              id="concurrency-select"
+              value={concurrency}
+              onChange={(e) => handleConcurrencyChange(e.target.value)}
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-1.5 text-sm"
+            >
+              <option value="1">1 (Conservative)</option>
+              <option value="2">2 (Balanced)</option>
+              <option value="4">4 (Default)</option>
+              <option value="8">8 (Fast)</option>
+            </select>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3 text-xs space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-[var(--text-primary)]">Rclone Sidecar</span>
+              <Badge variant={rcloneStatus?.available ? "success" : "neutral"}>
+                {rcloneStatus?.available ? (
+                  <>
+                    <CheckCircle2 className="h-3 w-3" /> Verified
+                  </>
+                ) : (
+                  "Desktop Runtime Only"
+                )}
+              </Badge>
+            </div>
+            {rcloneStatus?.version ? (
+              <p className="text-[var(--text-muted)]">{rcloneStatus.version}</p>
+            ) : null}
           </div>
         </CardContent>
       </Card>
