@@ -180,65 +180,6 @@ impl AccountManager {
         self.save_validated_account(provider_kind, validation, &payload)
     }
 
-    /// Uses the bundled Rclone sidecar's built-in OAuth flow (`rclone authorize`)
-    /// so users can sign in with OneDrive or Google Drive without registering an Azure/GCP app.
-    pub async fn connect_via_rclone_authorize(
-        &self,
-        provider_kind: ProviderKind,
-    ) -> AppResult<AccountRecord> {
-        let backend = match provider_kind {
-            ProviderKind::OneDrive => "onedrive",
-            ProviderKind::GoogleDrive => "drive",
-            ProviderKind::Mega => {
-                return Err(AppError::NotSupported(
-                    "MEGA uses email/password authentication".to_string(),
-                ))
-            }
-        };
-
-        let cfg = EphemeralConfigFile::create("")?;
-        let output = self
-            .rclone
-            .run_with_config(
-                &cfg,
-                RcloneSubcommand::Authorize,
-                &[backend.to_string()],
-                Duration::from_secs(180),
-            )
-            .await?;
-
-        let token_json = extract_rclone_authorize_json(&output)?;
-        #[derive(serde::Deserialize)]
-        struct RcloneRawToken {
-            access_token: String,
-            refresh_token: Option<String>,
-            expiry: Option<String>,
-            token_type: Option<String>,
-        }
-        let raw: RcloneRawToken = serde_json::from_str(&token_json)
-            .map_err(|e| AppError::Provider(format!("Invalid Rclone OAuth token JSON: {e}")))?;
-
-        let bundle = OAuthTokenBundle {
-            access_token: raw.access_token,
-            refresh_token: raw.refresh_token,
-            expires_at: raw.expiry,
-            token_type: raw.token_type,
-            client_id: String::new(),
-        };
-        let payload =
-            serde_json::to_string(&bundle).map_err(|e| AppError::Internal(e.to_string()))?;
-
-        let provider = self.registry.get(provider_kind)?;
-        let validation = provider.validate_connection(&payload).await?;
-        if !validation.valid {
-            return Err(AppError::Provider(validation.message.unwrap_or_else(|| {
-                format!("{} account validation failed", provider_kind.display_name())
-            })));
-        }
-
-        self.save_validated_account(provider_kind, validation, &payload)
-    }
-
     pub async fn connect_mega_account(
         &self,
         email: &str,
