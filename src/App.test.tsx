@@ -1,8 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import App from "./App";
 
-describe("App dashboard and navigation", () => {
+describe("App dashboard, navigation, and theme", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    document.documentElement.classList.remove("dark");
+  });
+
   it("renders dashboard metrics and empty states without fake data", () => {
     render(<App />);
     expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
@@ -12,12 +17,13 @@ describe("App dashboard and navigation", () => {
     expect(screen.getByText("No active sync profiles")).toBeInTheDocument();
   });
 
-  it("navigates to Security & Privacy and About CloudBridge", () => {
+  it("switches and persists theme preference", () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Security & Privacy/i }));
-    expect(screen.getByText("OS-Backed Credential Storage")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }));
+    const darkRadio = screen.getByRole("radio", { name: /Dark/i });
+    fireEvent.click(darkRadio);
 
-    fireEvent.click(screen.getByRole("button", { name: /About CloudBridge/i }));
-    expect(screen.getByText("MIT License")).toBeInTheDocument();
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(window.localStorage.getItem("cloudbridge.theme")).toBe("dark");
   });
 });

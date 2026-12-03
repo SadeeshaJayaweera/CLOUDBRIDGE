@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
+import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { DashboardView } from "@/features/dashboard/DashboardView";
 import { ActivityHistoryView } from "@/features/history/ActivityHistoryView";
+import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutView } from "@/features/system/AboutView";
 import { PlannedFeatureView } from "@/features/system/PlannedFeatureView";
 import { SecurityPrivacyView } from "@/features/system/SecurityPrivacyView";
+import { useTheme } from "@/hooks/useTheme";
 import {
   getAppInfo,
   isTauriRuntime,
@@ -28,6 +31,7 @@ export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [summary] = useState<DashboardSummary>(EMPTY_SUMMARY);
   const [activities] = useState<ActivityLogEntry[]>([]);
+  const { preference, setTheme } = useTheme();
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -57,13 +61,7 @@ export default function App() {
       case "about":
         return <AboutView appInfo={appInfo} />;
       case "settings":
-        return (
-          <PlannedFeatureView
-            title="Application Settings"
-            milestone={1}
-            description="Theme preferences and local configuration will be wired to SQLite in PR 07 and PR 08."
-          />
-        );
+        return <SettingsView theme={preference} onThemeChange={setTheme} />;
       default:
         return (
           <PlannedFeatureView
@@ -81,6 +79,7 @@ export default function App() {
       onSelectRoute={setActiveRoute}
       title={currentItem.label}
       subtitle="Move your cloud. Your way."
+      topBarRight={<ThemeToggle preference={preference} onChange={setTheme} />}
     >
       {renderRoute()}
     </AppShell>
