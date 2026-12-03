@@ -1,11 +1,13 @@
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod rclone;
 
 use tauri::Manager;
 use tracing_subscriber::{fmt, EnvFilter};
 
 use crate::db::DatabaseManager;
+use crate::rclone::RcloneProcessManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -25,6 +27,7 @@ pub fn run() {
                 "info",
             );
             app.manage(db);
+            app.manage(RcloneProcessManager::discover());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -33,6 +36,7 @@ pub fn run() {
             commands::list_activity_logs,
             commands::get_setting,
             commands::set_setting,
+            commands::check_rclone_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CloudBridge Tauri application");
