@@ -275,6 +275,86 @@ impl RcloneProcessManager {
         Ok(())
     }
 
+    /// Runs a cancellable Rclone command and returns stdout on success.
+    pub async fn run_cancellable_with_config(
+        &self,
+        config: &EphemeralConfigFile,
+        subcommand: RcloneSubcommand,
+        args: &[String],
+        mut cancel_rx: watch::Receiver<bool>,
+        timeout_duration: Duration,
+    ) -> AppResult<String> {
+        let bin = self.binary_path.as_ref().ok_or_else(|| {
+            AppError::Rclone("Rclone sidecar binary is not available".to_string())
+        })?;
+        for arg in args {
+            Self::validate_arg(arg)?;
+        }
+
+        let mut cmd = Command::new(bin);
+        cmd.arg(subcommand.as_str())
+            .arg("--config")
+            .arg(config.path())
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| AppError::Rclone(format!("Failed to spawn rclone: {e}")))?;
+
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| AppError::Rclone("Missing stdout pipe".to_string()))?;
+        let mut stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| AppError::Rclone("Missing stderr pipe".to_string()))?;
+
+        let wait_fut = async {
+            use tokio::io::AsyncReadExt;
+            let mut out_buf = Vec::new();
+            let mut err_buf = Vec::new();
+            let (out_res, err_res, status_res) = tokio::join!(
+                stdout.read_to_end(&mut out_buf),
+                stderr.read_to_end(&mut err_buf),
+                child.wait()
+            );
+            let _ = out_res;
+            let _ = err_res;
+            let status = status_res
+                .map_err(|e| AppError::Rclone(format!("Failed waiting for rclone: {e}")))?;
+            if !status.success() {
+                let err_str = String::from_utf8_lossy(&err_buf);
+                return Err(AppError::Rclone(format!(
+                    "Rclone exited with {}: {}",
+                    status,
+                    err_str.trim()
+                )));
+            }
+            Ok(String::from_utf8_lossy(&out_buf).to_string())
+        };
+
+        tokio::select! {
+            _ = cancel_rx.changed() => {
+                let _ = child.kill().await;
+                Err(AppError::Provider("Previous browser sign-in was cancelled".to_string()))
+            }
+            res = timeout(timeout_duration, wait_fut) => {
+                match res {
+                    Ok(inner) => inner,
+                    Err(_) => {
+                        let _ = child.kill().await;
+                        Err(AppError::Rclone("Browser sign-in timed out".to_string()))
+                    }
+                }
+            }
+        }
+    }
+
     async fn run_raw(
         &self,
         bin: &Path,

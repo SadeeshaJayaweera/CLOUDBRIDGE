@@ -25,6 +25,7 @@ pub struct AccountManager {
     registry: Arc<ProviderRegistry>,
     rclone: Arc<RcloneProcessManager>,
     authorize_lock: tokio::sync::Mutex<()>,
+    pending_auth_cancel: std::sync::Mutex<Option<tokio::sync::watch::Sender<bool>>>,
 }
 
 impl AccountManager {
@@ -40,6 +41,7 @@ impl AccountManager {
             registry,
             rclone,
             authorize_lock: tokio::sync::Mutex::new(()),
+            pending_auth_cancel: std::sync::Mutex::new(None),
         }
     }
 
@@ -129,12 +131,13 @@ impl AccountManager {
         &self,
         provider_kind: ProviderKind,
     ) -> AppResult<AccountRecord> {
-        let _auth_guard = self.authorize_lock.try_lock().map_err(|_| {
-            AppError::Provider(
-                "Another browser sign-in is already in progress. Please finish or wait for it first."
-                    .to_string(),
-            )
-        })?;
+        let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+        if let Ok(mut guard) = self.pending_auth_cancel.lock() {
+            if let Some(prev) = guard.replace(cancel_tx) {
+                let _ = prev.send(true);
+            }
+        }
+        let _auth_guard = self.authorize_lock.lock().await;
 
         let backend = match provider_kind {
             ProviderKind::OneDrive => "onedrive",
@@ -149,10 +152,11 @@ impl AccountManager {
         let cfg = EphemeralConfigFile::create("")?;
         let output = self
             .rclone
-            .run_with_config(
+            .run_cancellable_with_config(
                 &cfg,
                 RcloneSubcommand::Authorize,
                 &[backend.to_string()],
+                cancel_rx,
                 Duration::from_secs(180),
             )
             .await?;
