@@ -3,27 +3,41 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-app: #f8fafc;
+  --bg-app: #f6f8fc;
   --bg-surface: #ffffff;
-  --bg-surface-muted: #f1f5f9;
+  --bg-surface-elevated: #ffffff;
+  --bg-surface-muted: #eef2f8;
   --border-subtle: #e2e8f0;
-  --text-primary: #0f172a;
+  --border-strong: #cbd5e1;
+  --text-primary: #0b1324;
   --text-secondary: #475569;
   --text-muted: #64748b;
   --accent-primary: #2563eb;
   --accent-primary-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --status-success: #16a34a;
+  --status-warning: #d97706;
+  --status-danger: #dc2626;
+  --surface-gradient: radial-gradient(circle at top right, rgba(37, 99, 235, 0.06), transparent 45%);
 }
 
 .dark {
-  --bg-app: #070d1a;
-  --bg-surface: #0f172a;
-  --bg-surface-muted: #162033;
+  --bg-app: #060b16;
+  --bg-surface: #0c1425;
+  --bg-surface-elevated: #111c33;
+  --bg-surface-muted: #16233d;
   --border-subtle: #1e293b;
+  --border-strong: #334155;
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
   --accent-primary: #3b82f6;
   --accent-primary-hover: #60a5fa;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --status-success: #22c55e;
+  --status-warning: #f59e0b;
+  --status-danger: #ef4444;
+  --surface-gradient: radial-gradient(circle at top right, rgba(59, 130, 246, 0.12), transparent 50%);
 }
 
 @layer base {
@@ -35,6 +49,7 @@
 
   body {
     background-color: var(--bg-app);
+    background-image: var(--surface-gradient);
     color: var(--text-primary);
     font-family:
       Inter,
@@ -45,5 +60,10 @@
       sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
   }
 }
