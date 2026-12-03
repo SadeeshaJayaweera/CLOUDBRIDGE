@@ -3,6 +3,7 @@ pub mod db;
 pub mod error;
 pub mod providers;
 pub mod rclone;
+pub mod security;
 
 use tauri::Manager;
 use tracing_subscriber::{fmt, EnvFilter};
