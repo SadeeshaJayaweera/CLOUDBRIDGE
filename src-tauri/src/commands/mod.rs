@@ -14,7 +14,7 @@ use crate::migration::queue::TransferQueue;
 use crate::migration::report::{generate_migration_report, MigrationReport};
 use crate::migration::verifier::{verify_transfer_integrity as run_verify, VerificationReport};
 use crate::migration::{MigrationPlanPreview, MigrationPlanRequest, MigrationPlanner};
-use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderRegistry};
+use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderKind, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
 use crate::sync::conflict_resolver::ConflictResolver;
 use crate::sync::{CreateSyncProfileRequest, SyncManager};
@@ -82,6 +82,18 @@ pub fn list_provider_capabilities(
 #[tauri::command]
 pub fn list_accounts(accounts: State<'_, AccountManager>) -> AppResult<Vec<AccountRecord>> {
     accounts.list_accounts()
+}
+
+#[tauri::command]
+pub async fn connect_oauth_account(
+    accounts: State<'_, AccountManager>,
+    provider: ProviderKind,
+    client_id: String,
+    client_secret: Option<String>,
+) -> AppResult<AccountRecord> {
+    accounts
+        .connect_oauth_account(provider, &client_id, client_secret.as_deref())
+        .await
 }
 
 #[tauri::command]

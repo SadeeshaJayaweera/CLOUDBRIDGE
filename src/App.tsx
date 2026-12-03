@@ -17,6 +17,7 @@ import { useTheme, type ThemePreference } from "@/hooks/useTheme";
 import {
   cancelTransfer,
   connectMegaAccount,
+  connectOAuthAccount,
   createSyncProfile,
   disconnectAccount,
   getAppInfo,
@@ -155,6 +156,10 @@ export default function App() {
           <ConnectedAccountsView
             accounts={accounts}
             capabilities={capabilities}
+            onConnectOAuth={async (provider, clientId, clientSecret) => {
+              await connectOAuthAccount(provider, clientId, clientSecret);
+              await refreshAccountData();
+            }}
             onConnectMega={async (email, password) => {
               await connectMegaAccount(email, password);
               await refreshAccountData();

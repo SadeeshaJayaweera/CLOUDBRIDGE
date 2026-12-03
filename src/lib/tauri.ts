@@ -98,6 +98,28 @@ export async function listAccounts(): Promise<AccountRecord[]> {
   return invokeCommand<AccountRecord[]>("list_accounts");
 }
 
+export function extractErrorMessage(err: unknown, fallback = "Operation failed"): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === "string" && err.trim().length > 0) return err;
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim().length > 0) return msg;
+  }
+  return fallback;
+}
+
+export async function connectOAuthAccount(
+  provider: "onedrive" | "gdrive",
+  clientId: string,
+  clientSecret?: string
+): Promise<AccountRecord> {
+  return invokeCommand<AccountRecord>("connect_oauth_account", {
+    provider,
+    clientId,
+    clientSecret: clientSecret?.trim() || null,
+  });
+}
+
 export async function connectMegaAccount(email: string, password: string): Promise<AccountRecord> {
   return invokeCommand<AccountRecord>("connect_mega_account", { email, password });
 }

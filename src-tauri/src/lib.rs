@@ -111,6 +111,7 @@ pub fn run() {
             commands::check_rclone_status,
             commands::list_provider_capabilities,
             commands::list_accounts,
+            commands::connect_oauth_account,
             commands::connect_mega_account,
             commands::validate_account,
             commands::disconnect_account,

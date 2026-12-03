@@ -6,7 +6,15 @@ use uuid::Uuid;
 
 use crate::db::{AccountRecord, DatabaseManager};
 use crate::error::{AppError, AppResult};
+use crate::providers::gdrive::{GDRIVE_AUTH_ENDPOINT, GDRIVE_SCOPES, GDRIVE_TOKEN_ENDPOINT};
 use crate::providers::mega::MegaCredentialBundle;
+use crate::providers::oauth::{
+    await_loopback_code, bind_loopback_listener, build_authorize_url, exchange_code_pkce,
+    generate_pkce,
+};
+use crate::providers::onedrive::{
+    ONEDRIVE_AUTH_ENDPOINT, ONEDRIVE_SCOPES, ONEDRIVE_TOKEN_ENDPOINT,
+};
 use crate::providers::{AccountValidation, ProviderKind, ProviderRegistry};
 use crate::rclone::{EphemeralConfigFile, RcloneProcessManager, RcloneSubcommand};
 use crate::security::CredentialManager;
@@ -35,6 +43,65 @@ impl AccountManager {
 
     pub fn list_accounts(&self) -> AppResult<Vec<AccountRecord>> {
         self.db.list_accounts()
+    }
+
+    pub async fn connect_oauth_account(
+        &self,
+        provider_kind: ProviderKind,
+        client_id: &str,
+        client_secret: Option<&str>,
+    ) -> AppResult<AccountRecord> {
+        let trimmed_client_id = client_id.trim();
+        if trimmed_client_id.is_empty() {
+            return Err(AppError::Validation(
+                "OAuth Client ID is required".to_string(),
+            ));
+        }
+
+        let (auth_ep, token_ep, scopes) = match provider_kind {
+            ProviderKind::OneDrive => (
+                ONEDRIVE_AUTH_ENDPOINT,
+                ONEDRIVE_TOKEN_ENDPOINT,
+                ONEDRIVE_SCOPES,
+            ),
+            ProviderKind::GoogleDrive => {
+                (GDRIVE_AUTH_ENDPOINT, GDRIVE_TOKEN_ENDPOINT, GDRIVE_SCOPES)
+            }
+            ProviderKind::Mega => {
+                return Err(AppError::NotSupported(
+                    "MEGA uses email/password authentication rather than OAuth 2.0".to_string(),
+                ))
+            }
+        };
+
+        let (listener, redirect_uri) = bind_loopback_listener().await?;
+        let pkce = generate_pkce();
+        let auth_url =
+            build_authorize_url(auth_ep, trimmed_client_id, &redirect_uri, scopes, &pkce)?;
+        open_system_browser(&auth_url)?;
+
+        let code = await_loopback_code(listener, &pkce.state).await?;
+        let bundle = exchange_code_pkce(
+            token_ep,
+            trimmed_client_id,
+            client_secret,
+            &code,
+            &redirect_uri,
+            &pkce.verifier,
+        )
+        .await?;
+
+        let payload =
+            serde_json::to_string(&bundle).map_err(|e| AppError::Internal(e.to_string()))?;
+        let provider = self.registry.get(provider_kind)?;
+        let validation = provider.validate_connection(&payload).await?;
+        if !validation.valid {
+            return Err(AppError::Provider(validation.message.unwrap_or_else(
+                || format!("{} account validation failed", provider_kind.display_name()),
+            )));
+        }
+
+        self.save_validated_account(provider_kind, validation, &payload)
     }
 
     pub async fn connect_mega_account(
@@ -151,6 +218,32 @@ impl AccountManager {
             "info",
         );
         Ok(())
+    }
+}
+
+fn open_system_browser(url: &str) -> AppResult<()> {
+    if !url.starts_with("https://") {
+        return Err(AppError::Security(
+            "Refusing to open non-HTTPS authorization URL".to_string(),
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(url).status();
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .status();
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let status = std::process::Command::new("xdg-open").arg(url).status();
+
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(AppError::Internal(format!(
+            "Failed to open system browser (exit {s})"
+        ))),
+        Err(e) => Err(AppError::Internal(format!(
+            "Failed to launch system browser: {e}"
+        ))),
     }
 }
 

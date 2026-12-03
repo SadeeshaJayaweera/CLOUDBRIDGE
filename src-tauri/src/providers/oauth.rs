@@ -74,10 +74,13 @@ pub async fn bind_loopback_listener() -> AppResult<(TcpListener, String)> {
 
 /// Waits for a single OAuth loopback HTTP GET request, validates `state`, and extracts `code`.
 pub async fn await_loopback_code(listener: TcpListener, expected_state: &str) -> AppResult<String> {
-    let (mut socket, _) = listener
-        .accept()
-        .await
-        .map_err(|e| AppError::Provider(format!("OAuth callback accept failed: {e}")))?;
+    let (mut socket, _) =
+        tokio::time::timeout(std::time::Duration::from_secs(180), listener.accept())
+            .await
+            .map_err(|_| {
+                AppError::Provider("Timed out waiting for browser OAuth callback".to_string())
+            })?
+            .map_err(|e| AppError::Provider(format!("OAuth callback accept failed: {e}")))?;
 
     let mut buf = [0u8; 4096];
     let n = socket
@@ -141,20 +144,25 @@ struct TokenEndpointResponse {
 pub async fn exchange_code_pkce(
     token_endpoint: &str,
     client_id: &str,
+    client_secret: Option<&str>,
     code: &str,
     redirect_uri: &str,
     verifier: &str,
 ) -> AppResult<OAuthTokenBundle> {
     let client = reqwest::Client::new();
+    let mut form = vec![
+        ("grant_type", "authorization_code"),
+        ("client_id", client_id),
+        ("code", code),
+        ("redirect_uri", redirect_uri),
+        ("code_verifier", verifier),
+    ];
+    if let Some(secret) = client_secret.filter(|s| !s.trim().is_empty()) {
+        form.push(("client_secret", secret));
+    }
     let resp = client
         .post(token_endpoint)
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("client_id", client_id),
-            ("code", code),
-            ("redirect_uri", redirect_uri),
-            ("code_verifier", verifier),
-        ])
+        .form(&form)
         .send()
         .await
         .map_err(|e| AppError::Provider(format!("OAuth token exchange request failed: {e}")))?;
