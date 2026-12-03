@@ -27,6 +27,7 @@ pub enum RcloneSubcommand {
     Check,
     About,
     Obscure,
+    Authorize,
 }
 
 impl RcloneSubcommand {
@@ -40,6 +41,7 @@ impl RcloneSubcommand {
             Self::Check => "check",
             Self::About => "about",
             Self::Obscure => "obscure",
+            Self::Authorize => "authorize",
         }
     }
 }

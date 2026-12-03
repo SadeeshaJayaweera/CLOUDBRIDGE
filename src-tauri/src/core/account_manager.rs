@@ -10,7 +10,7 @@ use crate::providers::gdrive::{GDRIVE_AUTH_ENDPOINT, GDRIVE_SCOPES, GDRIVE_TOKEN
 use crate::providers::mega::MegaCredentialBundle;
 use crate::providers::oauth::{
     await_loopback_code, bind_loopback_listener, build_authorize_url, exchange_code_pkce,
-    generate_pkce,
+    generate_pkce, OAuthTokenBundle,
 };
 use crate::providers::onedrive::{
     ONEDRIVE_AUTH_ENDPOINT, ONEDRIVE_SCOPES, ONEDRIVE_TOKEN_ENDPOINT,
@@ -72,10 +72,7 @@ impl AccountManager {
 
         let trimmed_client_id = resolved_client_id.trim();
         if trimmed_client_id.is_empty() {
-            return Err(AppError::Validation(
-                "OAuth Client ID is required for first-time setup (saved locally for 1-click sign-in afterward)."
-                    .to_string(),
-            ));
+            return self.connect_via_rclone_authorize(provider_kind).await;
         }
 
         let (auth_ep, token_ep, scopes) = match provider_kind {
@@ -119,6 +116,124 @@ impl AccountManager {
             return Err(AppError::Provider(validation.message.unwrap_or_else(
                 || format!("{} account validation failed", provider_kind.display_name()),
             )));
+        }
+
+        self.save_validated_account(provider_kind, validation, &payload)
+    }
+
+    /// Uses the bundled Rclone sidecar's built-in OAuth flow (`rclone authorize`)
+    /// so users can sign in with OneDrive or Google Drive without registering an Azure/GCP app.
+    pub async fn connect_via_rclone_authorize(
+        &self,
+        provider_kind: ProviderKind,
+    ) -> AppResult<AccountRecord> {
+        let backend = match provider_kind {
+            ProviderKind::OneDrive => "onedrive",
+            ProviderKind::GoogleDrive => "drive",
+            ProviderKind::Mega => {
+                return Err(AppError::NotSupported(
+                    "MEGA uses email/password authentication".to_string(),
+                ))
+            }
+        };
+
+        let cfg = EphemeralConfigFile::create("")?;
+        let output = self
+            .rclone
+            .run_with_config(
+                &cfg,
+                RcloneSubcommand::Authorize,
+                &[backend.to_string()],
+                Duration::from_secs(180),
+            )
+            .await?;
+
+        let token_json = extract_rclone_authorize_json(&output)?;
+        #[derive(serde::Deserialize)]
+        struct RcloneRawToken {
+            access_token: String,
+            refresh_token: Option<String>,
+            expiry: Option<String>,
+            token_type: Option<String>,
+        }
+        let raw: RcloneRawToken = serde_json::from_str(&token_json)
+            .map_err(|e| AppError::Provider(format!("Invalid Rclone OAuth token JSON: {e}")))?;
+
+        let bundle = OAuthTokenBundle {
+            access_token: raw.access_token,
+            refresh_token: raw.refresh_token,
+            expires_at: raw.expiry,
+            token_type: raw.token_type,
+            client_id: String::new(),
+        };
+        let payload =
+            serde_json::to_string(&bundle).map_err(|e| AppError::Internal(e.to_string()))?;
+
+        let provider = self.registry.get(provider_kind)?;
+        let validation = provider.validate_connection(&payload).await?;
+        if !validation.valid {
+            return Err(AppError::Provider(validation.message.unwrap_or_else(
+                || format!("{} account validation failed", provider_kind.display_name()),
+            )));
+        }
+
+        self.save_validated_account(provider_kind, validation, &payload)
+    }
+
+    /// Uses the bundled Rclone sidecar's built-in OAuth flow (`rclone authorize`)
+    /// so users can sign in with OneDrive or Google Drive without registering an Azure/GCP app.
+    pub async fn connect_via_rclone_authorize(
+        &self,
+        provider_kind: ProviderKind,
+    ) -> AppResult<AccountRecord> {
+        let backend = match provider_kind {
+            ProviderKind::OneDrive => "onedrive",
+            ProviderKind::GoogleDrive => "drive",
+            ProviderKind::Mega => {
+                return Err(AppError::NotSupported(
+                    "MEGA uses email/password authentication".to_string(),
+                ))
+            }
+        };
+
+        let cfg = EphemeralConfigFile::create("")?;
+        let output = self
+            .rclone
+            .run_with_config(
+                &cfg,
+                RcloneSubcommand::Authorize,
+                &[backend.to_string()],
+                Duration::from_secs(180),
+            )
+            .await?;
+
+        let token_json = extract_rclone_authorize_json(&output)?;
+        #[derive(serde::Deserialize)]
+        struct RcloneRawToken {
+            access_token: String,
+            refresh_token: Option<String>,
+            expiry: Option<String>,
+            token_type: Option<String>,
+        }
+        let raw: RcloneRawToken = serde_json::from_str(&token_json)
+            .map_err(|e| AppError::Provider(format!("Invalid Rclone OAuth token JSON: {e}")))?;
+
+        let bundle = OAuthTokenBundle {
+            access_token: raw.access_token,
+            refresh_token: raw.refresh_token,
+            expires_at: raw.expiry,
+            token_type: raw.token_type,
+            client_id: String::new(),
+        };
+        let payload =
+            serde_json::to_string(&bundle).map_err(|e| AppError::Internal(e.to_string()))?;
+
+        let provider = self.registry.get(provider_kind)?;
+        let validation = provider.validate_connection(&payload).await?;
+        if !validation.valid {
+            return Err(AppError::Provider(validation.message.unwrap_or_else(|| {
+                format!("{} account validation failed", provider_kind.display_name())
+            })));
         }
 
         self.save_validated_account(provider_kind, validation, &payload)
@@ -239,6 +354,18 @@ impl AccountManager {
         );
         Ok(())
     }
+}
+
+pub fn extract_rclone_authorize_json(output: &str) -> AppResult<String> {
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('{') && trimmed.ends_with('}') && trimmed.contains("access_token") {
+            return Ok(trimmed.to_string());
+        }
+    }
+    Err(AppError::Provider(
+        "Did not receive an OAuth token from Rclone authorize".to_string(),
+    ))
 }
 
 fn open_system_browser(url: &str) -> AppResult<()> {

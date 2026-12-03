@@ -145,9 +145,14 @@ impl CloudProvider for GoogleDriveProvider {
             "expiry": bundle.expires_at.unwrap_or_else(|| "2099-01-01T00:00:00Z".to_string()),
         });
 
+        let client_id_line = if bundle.client_id.trim().is_empty() {
+            String::new()
+        } else {
+            format!("client_id = {}\n", bundle.client_id.trim())
+        };
+
         Ok(format!(
-            "[{remote_name}]\ntype = drive\nclient_id = {}\ntoken = {}\nscope = drive\n",
-            bundle.client_id, rclone_token
+            "[{remote_name}]\ntype = drive\n{client_id_line}token = {rclone_token}\nscope = drive\n"
         ))
     }
 }

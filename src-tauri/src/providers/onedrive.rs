@@ -134,9 +134,14 @@ impl CloudProvider for OneDriveProvider {
             "expiry": bundle.expires_at.unwrap_or_else(|| "2099-01-01T00:00:00Z".to_string()),
         });
 
+        let client_id_line = if bundle.client_id.trim().is_empty() {
+            String::new()
+        } else {
+            format!("client_id = {}\n", bundle.client_id.trim())
+        };
+
         Ok(format!(
-            "[{remote_name}]\ntype = onedrive\nclient_id = {}\ntoken = {}\ndrive_type = personal\n",
-            bundle.client_id, rclone_token
+            "[{remote_name}]\ntype = onedrive\n{client_id_line}token = {rclone_token}\ndrive_type = personal\n"
         ))
     }
 }

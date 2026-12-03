@@ -184,7 +184,7 @@ export function ConnectedAccountsView({
                   type="text"
                   value={oneDriveClientId}
                   onChange={(e) => setOneDriveClientId(e.target.value)}
-                  placeholder="Azure App Client ID"
+                  placeholder="Optional — leave blank for 1-click sign-in"
                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-sm text-[var(--text-primary)]"
                 />
               </div>
@@ -232,7 +232,7 @@ export function ConnectedAccountsView({
                   type="text"
                   value={gdriveClientId}
                   onChange={(e) => setGdriveClientId(e.target.value)}
-                  placeholder="Google OAuth Client ID"
+                  placeholder="Optional — leave blank for 1-click sign-in"
                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-sm text-[var(--text-primary)]"
                 />
               </div>
