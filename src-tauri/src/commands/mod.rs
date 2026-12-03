@@ -6,8 +6,8 @@ use tauri::State;
 use crate::core::account_manager::AccountManager;
 use crate::core::cloud_explorer::CloudExplorer;
 use crate::db::{
-    AccountRecord, ActivityLogEntry, DashboardSummary, DatabaseManager, TransferItemRecord,
-    TransferRecord,
+    AccountRecord, ActivityLogEntry, ConflictRecord, DashboardSummary, DatabaseManager,
+    SyncProfileRecord, SyncRunRecord, TransferItemRecord, TransferRecord,
 };
 use crate::error::AppResult;
 use crate::migration::queue::TransferQueue;
@@ -16,6 +16,8 @@ use crate::migration::verifier::{verify_transfer_integrity as run_verify, Verifi
 use crate::migration::{MigrationPlanPreview, MigrationPlanRequest, MigrationPlanner};
 use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
+use crate::sync::conflict_resolver::ConflictResolver;
+use crate::sync::{CreateSyncProfileRequest, SyncManager};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -194,6 +196,63 @@ pub fn export_migration_report(
     transfer_id: String,
 ) -> AppResult<MigrationReport> {
     generate_migration_report(&db, &transfer_id)
+}
+
+#[tauri::command]
+pub fn create_sync_profile(
+    sync_mgr: State<'_, Arc<SyncManager>>,
+    request: CreateSyncProfileRequest,
+) -> AppResult<SyncProfileRecord> {
+    sync_mgr.create_profile(request)
+}
+
+#[tauri::command]
+pub fn list_sync_profiles(
+    sync_mgr: State<'_, Arc<SyncManager>>,
+) -> AppResult<Vec<SyncProfileRecord>> {
+    sync_mgr.list_profiles()
+}
+
+#[tauri::command]
+pub fn set_sync_profile_enabled(
+    sync_mgr: State<'_, Arc<SyncManager>>,
+    profile_id: String,
+    enabled: bool,
+) -> AppResult<()> {
+    sync_mgr.set_enabled(&profile_id, enabled)
+}
+
+#[tauri::command]
+pub async fn run_sync_profile(
+    sync_mgr: State<'_, Arc<SyncManager>>,
+    profile_id: String,
+) -> AppResult<SyncRunRecord> {
+    sync_mgr.run_one_way_sync(&profile_id).await
+}
+
+#[tauri::command]
+pub fn list_sync_runs(
+    db: State<'_, Arc<DatabaseManager>>,
+    profile_id: String,
+) -> AppResult<Vec<SyncRunRecord>> {
+    db.list_sync_runs(&profile_id)
+}
+
+#[tauri::command]
+pub fn list_conflicts(
+    resolver: State<'_, ConflictResolver>,
+    only_pending: bool,
+) -> AppResult<Vec<ConflictRecord>> {
+    resolver.list_conflicts(only_pending)
+}
+
+#[tauri::command]
+pub fn resolve_conflict(
+    resolver: State<'_, ConflictResolver>,
+    conflict_id: String,
+    policy: String,
+) -> AppResult<()> {
+    resolver.resolve(&conflict_id, &policy)
 }
 
 #[cfg(test)]
