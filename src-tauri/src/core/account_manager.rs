@@ -24,6 +24,7 @@ pub struct AccountManager {
     credentials: Arc<CredentialManager>,
     registry: Arc<ProviderRegistry>,
     rclone: Arc<RcloneProcessManager>,
+    authorize_lock: tokio::sync::Mutex<()>,
 }
 
 impl AccountManager {
@@ -38,6 +39,7 @@ impl AccountManager {
             credentials,
             registry,
             rclone,
+            authorize_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -127,6 +129,13 @@ impl AccountManager {
         &self,
         provider_kind: ProviderKind,
     ) -> AppResult<AccountRecord> {
+        let _auth_guard = self.authorize_lock.try_lock().map_err(|_| {
+            AppError::Provider(
+                "Another browser sign-in is already in progress. Please finish or wait for it first."
+                    .to_string(),
+            )
+        })?;
+
         let backend = match provider_kind {
             ProviderKind::OneDrive => "onedrive",
             ProviderKind::GoogleDrive => "drive",

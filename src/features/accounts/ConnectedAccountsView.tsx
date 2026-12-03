@@ -172,7 +172,11 @@ export function ConnectedAccountsView({
           </CardHeader>
           <CardContent>
             <form onSubmit={(e) => void handleOneDriveSignIn(e)} className="space-y-3">
-              {oneDriveError ? <p className="text-xs text-red-500">{oneDriveError}</p> : null}
+              {oneDriveError ? (
+                <p className="max-h-28 overflow-y-auto rounded bg-red-500/10 p-2 text-xs text-red-500">
+                  {oneDriveError}
+                </p>
+              ) : null}
               <Button type="submit" className="w-full" disabled={oneDriveBusy}>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 {oneDriveBusy ? "Waiting for Microsoft..." : "Sign in with OneDrive"}
@@ -212,7 +216,11 @@ export function ConnectedAccountsView({
           </CardHeader>
           <CardContent>
             <form onSubmit={(e) => void handleGoogleDriveSignIn(e)} className="space-y-3">
-              {gdriveError ? <p className="text-xs text-red-500">{gdriveError}</p> : null}
+              {gdriveError ? (
+                <p className="max-h-28 overflow-y-auto rounded bg-red-500/10 p-2 text-xs text-red-500">
+                  {gdriveError}
+                </p>
+              ) : null}
               <Button type="submit" className="w-full" disabled={gdriveBusy}>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 {gdriveBusy ? "Waiting for Google..." : "Sign in with Google Drive"}
@@ -293,7 +301,11 @@ export function ConnectedAccountsView({
                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-sm text-[var(--text-primary)]"
                 />
               </div>
-              {megaError ? <p className="text-xs text-red-500">{megaError}</p> : null}
+              {megaError ? (
+                <p className="max-h-28 overflow-y-auto rounded bg-red-500/10 p-2 text-xs text-red-500">
+                  {megaError}
+                </p>
+              ) : null}
               <Button type="submit" className="w-full" disabled={megaBusy}>
                 {megaBusy ? "Validating..." : "Sign in with MEGA"}
               </Button>
