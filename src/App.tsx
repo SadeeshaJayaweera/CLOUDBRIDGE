@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
+import { ConnectedAccountsView } from "@/features/accounts/ConnectedAccountsView";
 import { DashboardView } from "@/features/dashboard/DashboardView";
 import { ActivityHistoryView } from "@/features/history/ActivityHistoryView";
 import { SettingsView } from "@/features/settings/SettingsView";
@@ -9,15 +10,22 @@ import { PlannedFeatureView } from "@/features/system/PlannedFeatureView";
 import { SecurityPrivacyView } from "@/features/system/SecurityPrivacyView";
 import { useTheme, type ThemePreference } from "@/hooks/useTheme";
 import {
+  connectMegaAccount,
+  disconnectAccount,
   getAppInfo,
   getDashboardSummary,
   getSetting,
   isTauriRuntime,
+  listAccounts,
   listActivityLogs,
+  listProviderCapabilities,
   setSetting,
+  validateAccount,
+  type AccountRecord,
   type ActivityLogEntry,
   type AppInfo,
   type DashboardSummary,
+  type ProviderCapabilities,
 } from "@/lib/tauri";
 import { NAV_ITEMS, type AppRoute } from "@/types/navigation";
 
@@ -35,7 +43,21 @@ export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [summary, setSummary] = useState<DashboardSummary>(EMPTY_SUMMARY);
   const [activities, setActivities] = useState<ActivityLogEntry[]>([]);
+  const [accounts, setAccounts] = useState<AccountRecord[]>([]);
+  const [capabilities, setCapabilities] = useState<ProviderCapabilities[]>([]);
   const { preference, setTheme } = useTheme();
+
+  async function refreshAccountData() {
+    if (!isTauriRuntime()) return;
+    const [nextSummary, nextActivities, nextAccounts] = await Promise.all([
+      getDashboardSummary(),
+      listActivityLogs(25),
+      listAccounts(),
+    ]);
+    setSummary(nextSummary);
+    setActivities(nextActivities);
+    setAccounts(nextAccounts);
+  }
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -51,6 +73,14 @@ export default function App() {
     void listActivityLogs(25)
       .then(setActivities)
       .catch(() => setActivities([]));
+
+    void listAccounts()
+      .then(setAccounts)
+      .catch(() => setAccounts([]));
+
+    void listProviderCapabilities()
+      .then(setCapabilities)
+      .catch(() => setCapabilities([]));
 
     void getSetting("theme")
       .then((saved) => {
@@ -78,6 +108,25 @@ export default function App() {
             summary={summary}
             activities={activities}
             onNavigate={setActiveRoute}
+          />
+        );
+      case "accounts":
+        return (
+          <ConnectedAccountsView
+            accounts={accounts}
+            capabilities={capabilities}
+            onConnectMega={async (email, password) => {
+              await connectMegaAccount(email, password);
+              await refreshAccountData();
+            }}
+            onValidate={async (id) => {
+              await validateAccount(id);
+              await refreshAccountData();
+            }}
+            onDisconnect={async (id) => {
+              await disconnectAccount(id);
+              await refreshAccountData();
+            }}
           />
         );
       case "history":

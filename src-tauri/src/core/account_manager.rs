@@ -1,0 +1,194 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::Utc;
+use uuid::Uuid;
+
+use crate::db::{AccountRecord, DatabaseManager};
+use crate::error::{AppError, AppResult};
+use crate::providers::mega::MegaCredentialBundle;
+use crate::providers::{AccountValidation, ProviderKind, ProviderRegistry};
+use crate::rclone::{EphemeralConfigFile, RcloneProcessManager, RcloneSubcommand};
+use crate::security::CredentialManager;
+
+pub struct AccountManager {
+    db: Arc<DatabaseManager>,
+    credentials: Arc<CredentialManager>,
+    registry: Arc<ProviderRegistry>,
+    rclone: Arc<RcloneProcessManager>,
+}
+
+impl AccountManager {
+    pub fn new(
+        db: Arc<DatabaseManager>,
+        credentials: Arc<CredentialManager>,
+        registry: Arc<ProviderRegistry>,
+        rclone: Arc<RcloneProcessManager>,
+    ) -> Self {
+        Self {
+            db,
+            credentials,
+            registry,
+            rclone,
+        }
+    }
+
+    pub fn list_accounts(&self) -> AppResult<Vec<AccountRecord>> {
+        self.db.list_accounts()
+    }
+
+    pub async fn connect_mega_account(
+        &self,
+        email: &str,
+        password: &str,
+    ) -> AppResult<AccountRecord> {
+        let trimmed_email = email.trim();
+        if trimmed_email.is_empty() || password.is_empty() {
+            return Err(AppError::Validation(
+                "MEGA email and password are required".to_string(),
+            ));
+        }
+
+        let cfg = EphemeralConfigFile::create("")?;
+        let obscured = self
+            .rclone
+            .run_with_config(
+                &cfg,
+                RcloneSubcommand::Obscure,
+                &[password.to_string()],
+                Duration::from_secs(10),
+            )
+            .await?
+            .trim()
+            .to_string();
+
+        let payload = serde_json::to_string(&MegaCredentialBundle {
+            email: trimmed_email.to_string(),
+            obscured_password: obscured,
+        })
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+
+        let provider = self.registry.get(ProviderKind::Mega)?;
+        let validation = provider.validate_connection(&payload).await?;
+        if !validation.valid {
+            return Err(AppError::Provider(validation.message.unwrap_or_else(
+                || "MEGA credential validation failed".to_string(),
+            )));
+        }
+
+        self.save_validated_account(ProviderKind::Mega, validation, &payload)
+    }
+
+    pub fn save_validated_account(
+        &self,
+        provider: ProviderKind,
+        validation: AccountValidation,
+        secret_payload: &str,
+    ) -> AppResult<AccountRecord> {
+        let id = Uuid::new_v4().to_string();
+        let credential_ref = format!("acct_{}_{}", provider.as_str(), id);
+        self.credentials
+            .store_secret(&credential_ref, secret_payload)?;
+
+        let now = Utc::now().to_rfc3339();
+        let record = AccountRecord {
+            id,
+            provider: provider.as_str().to_string(),
+            display_name: validation.display_name,
+            account_identifier: validation.account_identifier,
+            status: "connected".to_string(),
+            credential_ref,
+            last_validated_at: Some(now.clone()),
+            created_at: now.clone(),
+            updated_at: now,
+        };
+
+        if let Err(err) = self.db.upsert_account(&record) {
+            let _ = self.credentials.delete_secret(&record.credential_ref);
+            return Err(err);
+        }
+
+        let _ = self.db.record_activity(
+            "account",
+            "connect",
+            &format!(
+                "Connected {} account ({})",
+                provider.display_name(),
+                record.account_identifier
+            ),
+            "info",
+        );
+
+        Ok(record)
+    }
+
+    pub async fn validate_account(&self, account_id: &str) -> AppResult<AccountRecord> {
+        let account = self.db.get_account(account_id)?;
+        let kind = ProviderKind::parse(&account.provider)?;
+        let provider = self.registry.get(kind)?;
+        let secret = self.credentials.load_secret(&account.credential_ref)?;
+
+        let validation = provider.validate_connection(&secret).await?;
+        let now = Utc::now().to_rfc3339();
+        let next_status = if validation.valid {
+            "connected"
+        } else {
+            "expired"
+        };
+        self.db
+            .update_account_status(account_id, next_status, Some(&now))?;
+        self.db.get_account(account_id)
+    }
+
+    pub fn disconnect_account(&self, account_id: &str) -> AppResult<()> {
+        let account = self.db.get_account(account_id)?;
+        self.credentials.delete_secret(&account.credential_ref)?;
+        self.db.delete_account(account_id)?;
+        let _ = self.db.record_activity(
+            "account",
+            "disconnect",
+            &format!("Disconnected {} account", account.account_identifier),
+            "info",
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::security::InMemoryCredentialBackend;
+    use tempfile::TempDir;
+
+    #[test]
+    fn saves_and_disconnects_account_without_storing_secret_in_sqlite() {
+        let dir = TempDir::new().unwrap();
+        let db = Arc::new(DatabaseManager::open(&dir.path().join("cb.db")).unwrap());
+        let creds = Arc::new(CredentialManager::with_backend(Arc::new(
+            InMemoryCredentialBackend::default(),
+        )));
+        let rclone = Arc::new(RcloneProcessManager::discover());
+        let registry = Arc::new(ProviderRegistry::new());
+        let mgr = AccountManager::new(db.clone(), creds.clone(), registry, rclone);
+
+        let record = mgr
+            .save_validated_account(
+                ProviderKind::OneDrive,
+                AccountValidation {
+                    valid: true,
+                    account_identifier: "alex@example.com".to_string(),
+                    display_name: "Alex".to_string(),
+                    message: None,
+                },
+                r#"{"accessToken":"super-secret-token"}"#,
+            )
+            .unwrap();
+
+        assert_eq!(mgr.list_accounts().unwrap().len(), 1);
+        assert!(creds.load_secret(&record.credential_ref).is_ok());
+
+        mgr.disconnect_account(&record.id).unwrap();
+        assert!(mgr.list_accounts().unwrap().is_empty());
+        assert!(creds.load_secret(&record.credential_ref).is_err());
+    }
+}

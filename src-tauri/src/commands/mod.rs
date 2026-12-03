@@ -3,8 +3,10 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::State;
 
-use crate::db::{ActivityLogEntry, DashboardSummary, DatabaseManager};
+use crate::core::account_manager::AccountManager;
+use crate::db::{AccountRecord, ActivityLogEntry, DashboardSummary, DatabaseManager};
 use crate::error::AppResult;
+use crate::providers::{ProviderCapabilities, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
 
 #[derive(Debug, Serialize)]
@@ -27,25 +29,29 @@ pub fn get_app_info() -> AppResult<AppInfo> {
 }
 
 #[tauri::command]
-pub fn get_dashboard_summary(db: State<'_, DatabaseManager>) -> AppResult<DashboardSummary> {
+pub fn get_dashboard_summary(db: State<'_, Arc<DatabaseManager>>) -> AppResult<DashboardSummary> {
     db.get_dashboard_summary()
 }
 
 #[tauri::command]
 pub fn list_activity_logs(
-    db: State<'_, DatabaseManager>,
+    db: State<'_, Arc<DatabaseManager>>,
     limit: Option<i64>,
 ) -> AppResult<Vec<ActivityLogEntry>> {
     db.list_activity_logs(limit.unwrap_or(25))
 }
 
 #[tauri::command]
-pub fn get_setting(db: State<'_, DatabaseManager>, key: String) -> AppResult<Option<String>> {
+pub fn get_setting(db: State<'_, Arc<DatabaseManager>>, key: String) -> AppResult<Option<String>> {
     db.get_setting(&key)
 }
 
 #[tauri::command]
-pub fn set_setting(db: State<'_, DatabaseManager>, key: String, value: String) -> AppResult<()> {
+pub fn set_setting(
+    db: State<'_, Arc<DatabaseManager>>,
+    key: String,
+    value: String,
+) -> AppResult<()> {
     db.set_setting(&key, &value)
 }
 
@@ -54,6 +60,43 @@ pub async fn check_rclone_status(
     rclone: State<'_, Arc<RcloneProcessManager>>,
 ) -> AppResult<RcloneStatus> {
     rclone.verify_version().await
+}
+
+#[tauri::command]
+pub fn list_provider_capabilities(
+    registry: State<'_, Arc<ProviderRegistry>>,
+) -> AppResult<Vec<ProviderCapabilities>> {
+    Ok(registry.list_capabilities())
+}
+
+#[tauri::command]
+pub fn list_accounts(accounts: State<'_, AccountManager>) -> AppResult<Vec<AccountRecord>> {
+    accounts.list_accounts()
+}
+
+#[tauri::command]
+pub async fn connect_mega_account(
+    accounts: State<'_, AccountManager>,
+    email: String,
+    password: String,
+) -> AppResult<AccountRecord> {
+    accounts.connect_mega_account(&email, &password).await
+}
+
+#[tauri::command]
+pub async fn validate_account(
+    accounts: State<'_, AccountManager>,
+    account_id: String,
+) -> AppResult<AccountRecord> {
+    accounts.validate_account(&account_id).await
+}
+
+#[tauri::command]
+pub fn disconnect_account(
+    accounts: State<'_, AccountManager>,
+    account_id: String,
+) -> AppResult<()> {
+    accounts.disconnect_account(&account_id)
 }
 
 #[cfg(test)]

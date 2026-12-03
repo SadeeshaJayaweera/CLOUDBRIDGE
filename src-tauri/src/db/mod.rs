@@ -15,6 +15,20 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[(
     include_str!("../../migrations/0001_initial_schema.sql"),
 )];
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountRecord {
+    pub id: String,
+    pub provider: String,
+    pub display_name: String,
+    pub account_identifier: String,
+    pub status: String,
+    pub credential_ref: String,
+    pub last_validated_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DashboardSummary {
@@ -291,6 +305,128 @@ impl DatabaseManager {
             params![key, value, Utc::now().to_rfc3339()],
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn upsert_account(&self, account: &AccountRecord) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "INSERT INTO accounts (id, provider, display_name, account_identifier, status, credential_ref, last_validated_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+               display_name = excluded.display_name,
+               account_identifier = excluded.account_identifier,
+               status = excluded.status,
+               last_validated_at = excluded.last_validated_at,
+               updated_at = excluded.updated_at",
+            params![
+                account.id,
+                account.provider,
+                account.display_name,
+                account.account_identifier,
+                account.status,
+                account.credential_ref,
+                account.last_validated_at,
+                account.created_at,
+                account.updated_at
+            ],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn list_accounts(&self) -> AppResult<Vec<AccountRecord>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, provider, display_name, account_identifier, status, credential_ref, last_validated_at, created_at, updated_at
+                 FROM accounts
+                 ORDER BY created_at DESC",
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(AccountRecord {
+                    id: row.get(0)?,
+                    provider: row.get(1)?,
+                    display_name: row.get(2)?,
+                    account_identifier: row.get(3)?,
+                    status: row.get(4)?,
+                    credential_ref: row.get(5)?,
+                    last_validated_at: row.get(6)?,
+                    created_at: row.get(7)?,
+                    updated_at: row.get(8)?,
+                })
+            })
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row.map_err(|e| AppError::Database(e.to_string()))?);
+        }
+        Ok(items)
+    }
+
+    pub fn get_account(&self, account_id: &str) -> AppResult<AccountRecord> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.query_row(
+            "SELECT id, provider, display_name, account_identifier, status, credential_ref, last_validated_at, created_at, updated_at
+             FROM accounts WHERE id = ?1",
+            params![account_id],
+            |row| {
+                Ok(AccountRecord {
+                    id: row.get(0)?,
+                    provider: row.get(1)?,
+                    display_name: row.get(2)?,
+                    account_identifier: row.get(3)?,
+                    status: row.get(4)?,
+                    credential_ref: row.get(5)?,
+                    last_validated_at: row.get(6)?,
+                    created_at: row.get(7)?,
+                    updated_at: row.get(8)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| AppError::Database(e.to_string()))?
+        .ok_or_else(|| AppError::Validation(format!("Account not found: {account_id}")))
+    }
+
+    pub fn update_account_status(
+        &self,
+        account_id: &str,
+        status: &str,
+        last_validated_at: Option<&str>,
+    ) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "UPDATE accounts SET status = ?1, last_validated_at = COALESCE(?2, last_validated_at), updated_at = ?3 WHERE id = ?4",
+            params![status, last_validated_at, Utc::now().to_rfc3339(), account_id],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn delete_account(&self, account_id: &str) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute("DELETE FROM accounts WHERE id = ?1", params![account_id])
+            .map_err(|e| AppError::Database(e.to_string()))?;
         Ok(())
     }
 }
