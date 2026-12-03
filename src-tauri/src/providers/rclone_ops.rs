@@ -40,16 +40,39 @@ pub async fn rclone_list_items(
     remote_name: &str,
     folder_path: &str,
 ) -> AppResult<ListPage> {
+    rclone_list_items_opts(rclone, remote_section, remote_name, folder_path, false).await
+}
+
+pub async fn rclone_list_recursive(
+    rclone: &Arc<RcloneProcessManager>,
+    remote_section: &str,
+    remote_name: &str,
+    folder_path: &str,
+) -> AppResult<ListPage> {
+    rclone_list_items_opts(rclone, remote_section, remote_name, folder_path, true).await
+}
+
+async fn rclone_list_items_opts(
+    rclone: &Arc<RcloneProcessManager>,
+    remote_section: &str,
+    remote_name: &str,
+    folder_path: &str,
+    recursive: bool,
+) -> AppResult<ListPage> {
     let cfg = EphemeralConfigFile::create(remote_section)?;
     let target = format_remote_target(remote_name, folder_path)?;
-    let args = vec![target, "--hash".to_string(), "--fast-list".to_string()];
+    let mut args = vec![target, "--hash".to_string(), "--fast-list".to_string()];
+    if recursive {
+        args.push("--recursive".to_string());
+        args.push("--files-only".to_string());
+    }
 
     let stdout = rclone
         .run_with_config(
             &cfg,
             RcloneSubcommand::ListJson,
             &args,
-            Duration::from_secs(30),
+            Duration::from_secs(if recursive { 90 } else { 30 }),
         )
         .await?;
 

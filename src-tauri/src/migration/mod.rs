@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use crate::core::cloud_explorer::normalize_cloud_path;
 use crate::db::DatabaseManager;
 use crate::error::{AppError, AppResult};
+use crate::providers::rclone_ops::rclone_list_recursive;
 use crate::providers::{CloudItem, ProviderKind, ProviderRegistry};
+use crate::rclone::RcloneProcessManager;
 use crate::security::CredentialManager;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +59,7 @@ pub struct MigrationPlanner {
     db: Arc<DatabaseManager>,
     credentials: Arc<CredentialManager>,
     registry: Arc<ProviderRegistry>,
+    rclone: Arc<RcloneProcessManager>,
 }
 
 impl MigrationPlanner {
@@ -64,11 +67,13 @@ impl MigrationPlanner {
         db: Arc<DatabaseManager>,
         credentials: Arc<CredentialManager>,
         registry: Arc<ProviderRegistry>,
+        rclone: Arc<RcloneProcessManager>,
     ) -> Self {
         Self {
             db,
             credentials,
             registry,
+            rclone,
         }
     }
 
@@ -101,12 +106,13 @@ impl MigrationPlanner {
         let src_path = normalize_cloud_path(&req.source_path)?;
         let dst_path = normalize_cloud_path(&req.destination_path)?;
 
-        let src_page = src_provider
-            .list_items(&src_secret, &src_path, None)
-            .await?;
-        let dst_page = dst_provider
-            .list_items(&dst_secret, &dst_path, None)
-            .await?;
+        let src_section = src_provider.build_rclone_remote_section("cb_src", &src_secret)?;
+        let dst_section = dst_provider.build_rclone_remote_section("cb_dst", &dst_secret)?;
+
+        let src_page =
+            rclone_list_recursive(&self.rclone, &src_section, "cb_src", &src_path).await?;
+        let dst_page =
+            rclone_list_recursive(&self.rclone, &dst_section, "cb_dst", &dst_path).await?;
 
         Ok(build_plan_from_items(
             &src_page.items,

@@ -737,6 +737,40 @@ impl DatabaseManager {
         Ok(count)
     }
 
+    pub fn list_queued_transfers(&self) -> AppResult<Vec<TransferRecord>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, source_account_id, destination_account_id, source_path, destination_path, conflict_policy, status, total_files, completed_files, failed_files, total_bytes, transferred_bytes, error_message, created_at, updated_at, completed_at
+                 FROM transfers WHERE status = 'queued' ORDER BY created_at ASC",
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let rows = stmt
+            .query_map([], map_transfer_row)
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| AppError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn mark_transfer_items_status(&self, transfer_id: &str, status: &str) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "UPDATE transfer_items SET status = ?1, updated_at = ?2 WHERE transfer_id = ?3",
+            params![status, Utc::now().to_rfc3339(), transfer_id],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     pub fn upsert_sync_profile(&self, profile: &SyncProfileRecord) -> AppResult<()> {
         let conn = self
             .conn
