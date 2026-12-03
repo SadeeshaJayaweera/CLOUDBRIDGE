@@ -51,10 +51,30 @@ impl AccountManager {
         client_id: &str,
         client_secret: Option<&str>,
     ) -> AppResult<AccountRecord> {
-        let trimmed_client_id = client_id.trim();
+        let setting_key = format!("oauth.{}.client_id", provider_kind.as_str());
+        let env_key = match provider_kind {
+            ProviderKind::OneDrive => "CLOUDBRIDGE_ONEDRIVE_CLIENT_ID",
+            ProviderKind::GoogleDrive => "CLOUDBRIDGE_GDRIVE_CLIENT_ID",
+            ProviderKind::Mega => "",
+        };
+
+        let resolved_client_id = if !client_id.trim().is_empty() {
+            let trimmed = client_id.trim().to_string();
+            let _ = self.db.set_setting(&setting_key, &trimmed);
+            trimmed
+        } else if let Ok(env_val) = std::env::var(env_key) {
+            env_val.trim().to_string()
+        } else if let Ok(Some(saved)) = self.db.get_setting(&setting_key) {
+            saved
+        } else {
+            String::new()
+        };
+
+        let trimmed_client_id = resolved_client_id.trim();
         if trimmed_client_id.is_empty() {
             return Err(AppError::Validation(
-                "OAuth Client ID is required".to_string(),
+                "OAuth Client ID is required for first-time setup (saved locally for 1-click sign-in afterward)."
+                    .to_string(),
             ));
         }
 

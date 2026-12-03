@@ -99,10 +99,10 @@ export function DashboardView({ summary, activities, onNavigate }: DashboardView
             <EmptyState
               icon={Cloud}
               title="No cloud accounts connected"
-              description="Provider authentication (OneDrive, Google Drive, and MEGA) will be enabled in Milestone 2 with OS Keychain / Credential Manager storage."
+              description="Connect your Microsoft OneDrive, Google Drive, or MEGA accounts using OS Keychain / Credential Manager storage."
               action={
-                <Button variant="outline" size="sm" disabled title="Available in Milestone 2">
-                  Connect Account (Milestone 2)
+                <Button variant="default" size="sm" onClick={() => onNavigate("accounts")}>
+                  Connect Account
                 </Button>
               }
             />
@@ -123,10 +123,10 @@ export function DashboardView({ summary, activities, onNavigate }: DashboardView
             <EmptyState
               icon={RefreshCw}
               title="No active sync profiles"
-              description="One-way, incremental, and protected bidirectional synchronization will be enabled in Milestone 4."
+              description="Create one-way, incremental, or capability-guarded bidirectional synchronization profiles."
               action={
-                <Button variant="outline" size="sm" disabled title="Available in Milestone 4">
-                  Create Sync Profile (Milestone 4)
+                <Button variant="secondary" size="sm" onClick={() => onNavigate("sync")}>
+                  Create Sync Profile
                 </Button>
               }
             />
