@@ -107,6 +107,7 @@ pub fn run() {
             commands::pause_transfer,
             commands::resume_transfer,
             commands::cancel_transfer,
+            commands::verify_transfer_integrity,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CloudBridge Tauri application");
