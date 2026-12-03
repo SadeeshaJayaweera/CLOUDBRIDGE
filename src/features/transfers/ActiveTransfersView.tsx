@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { ArrowLeftRight, FileText, Pause, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,11 +7,24 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   exportMigrationReport,
+  isTauriRuntime,
   verifyTransferIntegrity,
   type TransferRecord,
   type VerificationReport,
 } from "@/lib/tauri";
 import { formatBytes } from "@/lib/utils";
+
+interface LiveProgressEvent {
+  transferId: string;
+  status: string;
+  bytesTransferred: number;
+  totalBytes: number;
+  completedFiles: number;
+  speedBytesPerSec: number;
+  etaSeconds: number | null;
+  percentage: number | null;
+  currentFile: string | null;
+}
 
 interface ActiveTransfersViewProps {
   transfers: TransferRecord[];
@@ -27,8 +41,28 @@ export function ActiveTransfersView({
   onResume,
   onCancel,
 }: ActiveTransfersViewProps) {
+  const [liveMap, setLiveMap] = useState<Record<string, LiveProgressEvent>>({});
   const [verification, setVerification] = useState<VerificationReport | null>(null);
   const [reportMarkdown, setReportMarkdown] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | undefined;
+    void listen<LiveProgressEvent>("transfer-progress", (event) => {
+      setLiveMap((prev) => ({
+        ...prev,
+        [event.payload.transferId]: event.payload,
+      }));
+      if (event.payload.status === "completed") {
+        void onRefresh();
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [onRefresh]);
 
   async function handleVerify(id: string) {
     const res = await verifyTransferIntegrity(id);
@@ -45,7 +79,7 @@ export function ActiveTransfersView({
       <CardHeader className="flex flex-row items-center justify-between">
         <div>
           <CardTitle>Transfers & Queue</CardTitle>
-          <CardDescription>Persistent cloud-to-cloud transfer jobs</CardDescription>
+          <CardDescription>Durable cloud-to-cloud transfer jobs with live progress</CardDescription>
         </div>
         <Button variant="secondary" size="sm" onClick={() => void onRefresh()}>
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -62,10 +96,17 @@ export function ActiveTransfersView({
         ) : (
           <ul className="space-y-4">
             {transfers.map((job) => {
+              const live = liveMap[job.id];
+              const transferred = live ? live.bytesTransferred : job.transferredBytes;
+              const total = live && live.totalBytes > 0 ? live.totalBytes : job.totalBytes;
+              const completedFiles = live ? live.completedFiles : job.completedFiles;
               const pct =
-                job.totalBytes > 0
-                  ? Math.min(100, Math.round((job.transferredBytes / job.totalBytes) * 100))
-                  : 0;
+                live && live.percentage !== null
+                  ? Math.round(live.percentage)
+                  : total > 0
+                    ? Math.min(100, Math.round((transferred / total) * 100))
+                    : null;
+
               return (
                 <li
                   key={job.id}
@@ -77,9 +118,19 @@ export function ActiveTransfersView({
                         {job.sourcePath} → {job.destinationPath}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
-                        {job.completedFiles}/{job.totalFiles} files ·{" "}
-                        {formatBytes(job.transferredBytes)} / {formatBytes(job.totalBytes)} ({pct}%)
+                        {completedFiles}/{job.totalFiles} files · {formatBytes(transferred)}
+                        {total > 0 ? ` / ${formatBytes(total)}` : ""}
+                        {pct !== null ? ` (${pct}%)` : " (size unknown)"}
+                        {live && live.speedBytesPerSec > 0
+                          ? ` · ${formatBytes(live.speedBytesPerSec)}/s`
+                          : ""}
+                        {live && live.etaSeconds !== null ? ` · ETA ${live.etaSeconds}s` : ""}
                       </p>
+                      {live?.currentFile ? (
+                        <p className="truncate text-[11px] text-[var(--text-muted)]">
+                          Current: {live.currentFile}
+                        </p>
+                      ) : null}
                     </div>
                     <Badge
                       variant={
@@ -96,12 +147,14 @@ export function ActiveTransfersView({
                     </Badge>
                   </div>
 
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface-muted)]">
-                    <div
-                      className="h-full bg-[var(--accent-primary)] transition-all"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
+                  {pct !== null ? (
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface-muted)]">
+                      <div
+                        className="h-full bg-[var(--accent-primary)] transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  ) : null}
 
                   {job.errorMessage ? (
                     <p className="text-xs text-red-500">{job.errorMessage}</p>

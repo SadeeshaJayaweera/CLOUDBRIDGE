@@ -70,6 +70,7 @@ pub fn run() {
                 Arc::clone(&db),
                 Arc::clone(&credentials),
                 Arc::clone(&registry),
+                Arc::clone(&rclone),
             );
             let migration_executor = Arc::new(MigrationExecutor::new(
                 Arc::clone(&db),
@@ -77,8 +78,12 @@ pub fn run() {
                 Arc::clone(&registry),
                 Arc::clone(&rclone),
             ));
-            let transfer_queue =
-                TransferQueue::new(Arc::clone(&db), Arc::clone(&migration_executor), 2);
+            let transfer_queue = TransferQueue::with_app_handle(
+                Arc::clone(&db),
+                Arc::clone(&migration_executor),
+                2,
+                app.handle().clone(),
+            );
             let _ = transfer_queue.recover_on_startup();
 
             let sync_manager = Arc::new(SyncManager::new(
