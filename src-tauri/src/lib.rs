@@ -25,6 +25,9 @@ use crate::providers::onedrive::OneDriveProvider;
 use crate::providers::ProviderRegistry;
 use crate::rclone::RcloneProcessManager;
 use crate::security::CredentialManager;
+use crate::sync::conflict_resolver::ConflictResolver;
+use crate::sync::scheduler::SyncScheduler;
+use crate::sync::SyncManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -74,8 +77,18 @@ pub fn run() {
                 Arc::clone(&registry),
                 Arc::clone(&rclone),
             ));
-            let transfer_queue = TransferQueue::new(Arc::clone(&db), migration_executor, 2);
+            let transfer_queue =
+                TransferQueue::new(Arc::clone(&db), Arc::clone(&migration_executor), 2);
             let _ = transfer_queue.recover_on_startup();
+
+            let sync_manager = Arc::new(SyncManager::new(
+                Arc::clone(&db),
+                Arc::clone(&credentials),
+                Arc::clone(&registry),
+                Arc::clone(&migration_executor),
+            ));
+            let conflict_resolver = ConflictResolver::new(Arc::clone(&db));
+            SyncScheduler::start(Arc::clone(&sync_manager));
 
             app.manage(db);
             app.manage(rclone);
@@ -85,6 +98,8 @@ pub fn run() {
             app.manage(cloud_explorer);
             app.manage(migration_planner);
             app.manage(transfer_queue);
+            app.manage(sync_manager);
+            app.manage(conflict_resolver);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -110,6 +125,13 @@ pub fn run() {
             commands::cancel_transfer,
             commands::verify_transfer_integrity,
             commands::export_migration_report,
+            commands::create_sync_profile,
+            commands::list_sync_profiles,
+            commands::set_sync_profile_enabled,
+            commands::run_sync_profile,
+            commands::list_sync_runs,
+            commands::list_conflicts,
+            commands::resolve_conflict,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CloudBridge Tauri application");

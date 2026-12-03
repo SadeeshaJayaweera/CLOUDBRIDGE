@@ -7,6 +7,8 @@ import { CloudExplorerView } from "@/features/explorer/CloudExplorerView";
 import { ActivityHistoryView } from "@/features/history/ActivityHistoryView";
 import { MigrationWizardView } from "@/features/migration/MigrationWizardView";
 import { SettingsView } from "@/features/settings/SettingsView";
+import { ConflictsView } from "@/features/sync/ConflictsView";
+import { SyncManagerView } from "@/features/sync/SyncManagerView";
 import { AboutView } from "@/features/system/AboutView";
 import { PlannedFeatureView } from "@/features/system/PlannedFeatureView";
 import { SecurityPrivacyView } from "@/features/system/SecurityPrivacyView";
@@ -15,6 +17,7 @@ import { useTheme, type ThemePreference } from "@/hooks/useTheme";
 import {
   cancelTransfer,
   connectMegaAccount,
+  createSyncProfile,
   disconnectAccount,
   getAppInfo,
   getDashboardSummary,
@@ -22,17 +25,24 @@ import {
   isTauriRuntime,
   listAccounts,
   listActivityLogs,
+  listConflicts,
   listProviderCapabilities,
+  listSyncProfiles,
   listTransfers,
   pauseTransfer,
+  resolveConflict,
   resumeTransfer,
+  runSyncProfile,
   setSetting,
+  setSyncProfileEnabled,
   validateAccount,
   type AccountRecord,
   type ActivityLogEntry,
   type AppInfo,
+  type ConflictRecord,
   type DashboardSummary,
   type ProviderCapabilities,
+  type SyncProfileRecord,
   type TransferRecord,
 } from "@/lib/tauri";
 import { NAV_ITEMS, type AppRoute } from "@/types/navigation";
@@ -54,20 +64,27 @@ export default function App() {
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [capabilities, setCapabilities] = useState<ProviderCapabilities[]>([]);
   const [transfers, setTransfers] = useState<TransferRecord[]>([]);
+  const [syncProfiles, setSyncProfiles] = useState<SyncProfileRecord[]>([]);
+  const [conflicts, setConflicts] = useState<ConflictRecord[]>([]);
   const { preference, setTheme } = useTheme();
 
   async function refreshAccountData() {
     if (!isTauriRuntime()) return;
-    const [nextSummary, nextActivities, nextAccounts, nextTransfers] = await Promise.all([
-      getDashboardSummary(),
-      listActivityLogs(25),
-      listAccounts(),
-      listTransfers(),
-    ]);
+    const [nextSummary, nextActivities, nextAccounts, nextTransfers, nextSync, nextConflicts] =
+      await Promise.all([
+        getDashboardSummary(),
+        listActivityLogs(25),
+        listAccounts(),
+        listTransfers(),
+        listSyncProfiles(),
+        listConflicts(true),
+      ]);
     setSummary(nextSummary);
     setActivities(nextActivities);
     setAccounts(nextAccounts);
     setTransfers(nextTransfers);
+    setSyncProfiles(nextSync);
+    setConflicts(nextConflicts);
   }
 
   useEffect(() => {
@@ -96,6 +113,14 @@ export default function App() {
     void listTransfers()
       .then(setTransfers)
       .catch(() => setTransfers([]));
+
+    void listSyncProfiles()
+      .then(setSyncProfiles)
+      .catch(() => setSyncProfiles([]));
+
+    void listConflicts(true)
+      .then(setConflicts)
+      .catch(() => setConflicts([]));
 
     void getSetting("theme")
       .then((saved) => {
@@ -171,6 +196,35 @@ export default function App() {
             }}
             onCancel={async (id) => {
               await cancelTransfer(id);
+              await refreshAccountData();
+            }}
+          />
+        );
+      case "sync":
+        return (
+          <SyncManagerView
+            accounts={accounts}
+            profiles={syncProfiles}
+            onCreateProfile={async (req) => {
+              await createSyncProfile(req);
+              await refreshAccountData();
+            }}
+            onToggleEnabled={async (id, enabled) => {
+              await setSyncProfileEnabled(id, enabled);
+              await refreshAccountData();
+            }}
+            onRunNow={async (id) => {
+              await runSyncProfile(id);
+              await refreshAccountData();
+            }}
+          />
+        );
+      case "conflicts":
+        return (
+          <ConflictsView
+            conflicts={conflicts}
+            onResolve={async (id, policy) => {
+              await resolveConflict(id, policy);
               await refreshAccountData();
             }}
           />

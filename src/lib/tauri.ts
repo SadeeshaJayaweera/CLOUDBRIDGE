@@ -234,6 +234,72 @@ export async function verifyTransferIntegrity(transferId: string): Promise<Verif
   return invokeCommand<VerificationReport>("verify_transfer_integrity", { transferId });
 }
 
+export type SyncMode = "one_way" | "incremental" | "bidirectional";
+export type SyncConflictPolicy = "keep_source" | "keep_destination" | "keep_both" | "ask_user";
+
+export interface SyncProfileRecord {
+  id: string;
+  name: string;
+  sourceAccountId: string;
+  destinationAccountId: string;
+  sourcePath: string;
+  destinationPath: string;
+  mode: SyncMode;
+  conflictPolicy: SyncConflictPolicy;
+  scheduleCron: string | null;
+  enabled: boolean;
+  lastRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConflictRecord {
+  id: string;
+  profileId: string;
+  syncRunId: string | null;
+  relativePath: string;
+  reason: string;
+  resolutionStatus: string;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
 export async function exportMigrationReport(transferId: string): Promise<MigrationReport> {
   return invokeCommand<MigrationReport>("export_migration_report", { transferId });
+}
+
+export async function createSyncProfile(request: {
+  name: string;
+  sourceAccountId: string;
+  destinationAccountId: string;
+  sourcePath: string;
+  destinationPath: string;
+  mode: SyncMode;
+  conflictPolicy?: SyncConflictPolicy;
+  scheduleCron?: string | null;
+}): Promise<SyncProfileRecord> {
+  return invokeCommand<SyncProfileRecord>("create_sync_profile", { request });
+}
+
+export async function listSyncProfiles(): Promise<SyncProfileRecord[]> {
+  return invokeCommand<SyncProfileRecord[]>("list_sync_profiles");
+}
+
+export async function setSyncProfileEnabled(profileId: string, enabled: boolean): Promise<void> {
+  return invokeCommand<void>("set_sync_profile_enabled", { profileId, enabled });
+}
+
+export async function runSyncProfile(profileId: string): Promise<void> {
+  return invokeCommand<void>("run_sync_profile", { profileId });
+}
+
+export async function listConflicts(onlyPending = true): Promise<ConflictRecord[]> {
+  return invokeCommand<ConflictRecord[]>("list_conflicts", { onlyPending });
+}
+
+export async function resolveConflict(
+  conflictId: string,
+  policy: "keep_source" | "keep_destination" | "keep_both" | "dismissed"
+): Promise<void> {
+  return invokeCommand<void>("resolve_conflict", { conflictId, policy });
 }
