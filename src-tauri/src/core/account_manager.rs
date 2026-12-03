@@ -139,6 +139,15 @@ impl AccountManager {
         }
         let _auth_guard = self.authorize_lock.lock().await;
 
+        // Clean up any orphaned CloudBridge `rclone authorize` child left behind by a prior
+        // hot-reload or crash so port 53682 is free.
+        #[cfg(unix)]
+        {
+            let _ = std::process::Command::new("pkill")
+                .args(["-f", "binaries/rclone.*authorize"])
+                .status();
+        }
+
         let backend = match provider_kind {
             ProviderKind::OneDrive => "onedrive",
             ProviderKind::GoogleDrive => "drive",
