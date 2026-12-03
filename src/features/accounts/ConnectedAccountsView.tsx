@@ -193,6 +193,17 @@ export function ConnectedAccountsView({
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 {oneDriveBusy ? "Waiting for Microsoft..." : "Sign in with OneDrive"}
               </Button>
+              <details className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5 text-xs text-[var(--text-muted)]">
+                <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">
+                  How to get your OneDrive Client ID
+                </summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-4">
+                  <li>Open Azure Portal → Microsoft Entra ID → App registrations → New registration.</li>
+                  <li>Set Supported account types to Personal Microsoft accounts (or Multitenant + Personal).</li>
+                  <li>Add Redirect URI: Mobile and desktop applications → <code>http://localhost</code> (or <code>http://127.0.0.1</code>).</li>
+                  <li>Copy the Application (client) ID and paste it above.</li>
+                </ol>
+              </details>
             </form>
           </CardContent>
         </Card>
@@ -246,6 +257,17 @@ export function ConnectedAccountsView({
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 {gdriveBusy ? "Waiting for Google..." : "Sign in with Google Drive"}
               </Button>
+              <details className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5 text-xs text-[var(--text-muted)]">
+                <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">
+                  How to get your Google Drive Client ID
+                </summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-4">
+                  <li>Open Google Cloud Console → APIs &amp; Services → Enable the Google Drive API.</li>
+                  <li>Configure OAuth consent screen (External) and add your email under Test users.</li>
+                  <li>Create Credentials → OAuth client ID → Application type: Desktop app.</li>
+                  <li>Copy the Client ID (and Client Secret if prompted) and paste above.</li>
+                </ol>
+              </details>
             </form>
           </CardContent>
         </Card>
@@ -299,6 +321,15 @@ export function ConnectedAccountsView({
               <Button type="submit" className="w-full" disabled={megaBusy}>
                 {megaBusy ? "Validating..." : "Sign in with MEGA"}
               </Button>
+              <details className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5 text-xs text-[var(--text-muted)]">
+                <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">
+                  MEGA connection notes
+                </summary>
+                <ul className="mt-2 list-disc space-y-1 pl-4">
+                  <li>Enter your MEGA account email and password directly (no API key required).</li>
+                  <li>If 2FA is enabled on MEGA, disable 2FA or use a dedicated migration account, as Rclone&apos;s MEGA backend does not prompt interactively for TOTP codes here.</li>
+                </ul>
+              </details>
             </form>
           </CardContent>
         </Card>
