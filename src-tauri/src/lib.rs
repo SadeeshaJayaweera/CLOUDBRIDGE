@@ -91,6 +91,7 @@ pub fn run() {
                 Arc::clone(&credentials),
                 Arc::clone(&registry),
                 Arc::clone(&migration_executor),
+                Arc::clone(&rclone),
             ));
             let conflict_resolver = ConflictResolver::new(Arc::clone(&db));
             SyncScheduler::start(Arc::clone(&sync_manager));
@@ -134,6 +135,7 @@ pub fn run() {
             commands::create_sync_profile,
             commands::list_sync_profiles,
             commands::set_sync_profile_enabled,
+            commands::preview_sync_profile,
             commands::run_sync_profile,
             commands::list_sync_runs,
             commands::list_conflicts,
