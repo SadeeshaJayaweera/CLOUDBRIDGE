@@ -1,3 +1,4 @@
+pub mod gdrive;
 pub mod oauth;
 pub mod onedrive;
 pub mod rclone_ops;
