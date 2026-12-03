@@ -1,11 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import App from "./App";
 
-describe("App", () => {
-  it("renders CloudBridge title and tagline", () => {
+describe("App navigation layout", () => {
+  it("renders sidebar navigation and switches active route", () => {
     render(<App />);
-    expect(screen.getByText("CloudBridge")).toBeInTheDocument();
-    expect(screen.getByText("Move your cloud. Your way.")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }));
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
   });
 });
