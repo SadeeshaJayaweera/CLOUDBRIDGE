@@ -111,14 +111,27 @@ impl MigrationPlanner {
 
         let src_page =
             rclone_list_recursive(&self.rclone, &src_section, "cb_src", &src_path).await?;
-        let dst_page =
-            rclone_list_recursive(&self.rclone, &dst_section, "cb_dst", &dst_path).await?;
+        let (dst_items, dst_missing) =
+            match rclone_list_recursive(&self.rclone, &dst_section, "cb_dst", &dst_path).await {
+                Ok(page) => (page.items, false),
+                Err(err) => {
+                    let msg = err.to_string().to_lowercase();
+                    if msg.contains("directory not found") || msg.contains("object not found") {
+                        (Vec::new(), true)
+                    } else {
+                        return Err(err);
+                    }
+                }
+            };
 
-        Ok(build_plan_from_items(
-            &src_page.items,
-            &dst_page.items,
-            req.conflict_policy,
-        ))
+        let mut preview = build_plan_from_items(&src_page.items, &dst_items, req.conflict_policy);
+        if dst_missing {
+            preview.warnings.push(format!(
+                "Destination folder '{}' does not exist yet and will be created during migration.",
+                dst_path
+            ));
+        }
+        Ok(preview)
     }
 }
 
