@@ -11,7 +11,7 @@ impl SyncScheduler {
     /// Starts a lightweight local background scheduler that periodically checks enabled
     /// sync profiles with a configured schedule and runs them safely.
     pub fn start(sync_manager: Arc<SyncManager>) {
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             let mut ticker = interval(Duration::from_secs(60));
             // Skip immediate first tick on app startup.
             ticker.tick().await;
