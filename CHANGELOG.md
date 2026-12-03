@@ -16,3 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PR 06:** Dashboard interface with real metric cards, honest empty states, Activity History, Security & Privacy, and About views.
 - **PR 07:** Persistent Light/Dark/System theme management (`useTheme`, `ThemeToggle`, `SettingsView`).
 - **PR 08:** Local SQLite `DatabaseManager` with versioned migrations for all 9 core tables (`accounts`, `transfers`, `transfer_items`, `sync_profiles`, `sync_runs`, `sync_baselines`, `conflicts`, `activity_logs`, `app_settings`).
+- **PR 09:** Bundled Rclone (`v1.68.2`) sidecar integration, `RcloneProcessManager`, and `EphemeralConfigFile` (`0600` + zero-on-drop).
+- **PR 10:** `CloudProvider` trait, `ProviderCapabilities`, and `ProviderRegistry`.
+- **PR 11:** OS-backed `CredentialManager` (macOS Keychain / Windows Credential Manager) and `redact_sensitive` log sanitization.
+- **PR 12–14:** `OneDriveProvider`, `GoogleDriveProvider`, and `MegaProvider` with OAuth 2.0 PKCE loopback and explicit provider limitation reporting.
+- **PR 15–17:** `AccountManager`, `CloudExplorer`, `MigrationPlanner`, Connected Accounts UI, Cloud Explorer UI, and 8-step Migration Wizard.
