@@ -11,6 +11,7 @@ use crate::db::{
 };
 use crate::error::AppResult;
 use crate::migration::queue::TransferQueue;
+use crate::migration::report::{generate_migration_report, MigrationReport};
 use crate::migration::verifier::{verify_transfer_integrity as run_verify, VerificationReport};
 use crate::migration::{MigrationPlanPreview, MigrationPlanRequest, MigrationPlanner};
 use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderRegistry};
@@ -185,6 +186,14 @@ pub async fn verify_transfer_integrity(
     transfer_id: String,
 ) -> AppResult<VerificationReport> {
     run_verify(&db, &credentials, &registry, &rclone, &transfer_id).await
+}
+
+#[tauri::command]
+pub fn export_migration_report(
+    db: State<'_, Arc<DatabaseManager>>,
+    transfer_id: String,
+) -> AppResult<MigrationReport> {
+    generate_migration_report(&db, &transfer_id)
 }
 
 #[cfg(test)]

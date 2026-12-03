@@ -21,3 +21,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PR 11:** OS-backed `CredentialManager` (macOS Keychain / Windows Credential Manager) and `redact_sensitive` log sanitization.
 - **PR 12–14:** `OneDriveProvider`, `GoogleDriveProvider`, and `MegaProvider` with OAuth 2.0 PKCE loopback and explicit provider limitation reporting.
 - **PR 15–17:** `AccountManager`, `CloudExplorer`, `MigrationPlanner`, Connected Accounts UI, Cloud Explorer UI, and 8-step Migration Wizard.
+- **PR 18–22:** `MigrationExecutor`, persistent `TransferQueue` with configurable concurrency, live progress parsing, pause/resume/cancel, startup recovery, and `ActiveTransfersView`.
+- **PR 23–24:** Post-transfer integrity verification (`rclone check --one-way` with `--size-only` fallback) and exportable Markdown/JSON migration reports.
