@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod core;
 pub mod db;
 pub mod error;
 pub mod providers;
@@ -10,6 +11,7 @@ use std::sync::Arc;
 use tauri::Manager;
 use tracing_subscriber::{fmt, EnvFilter};
 
+use crate::core::account_manager::AccountManager;
 use crate::db::DatabaseManager;
 use crate::providers::gdrive::GoogleDriveProvider;
 use crate::providers::mega::MegaProvider;
@@ -27,8 +29,10 @@ pub fn run() {
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             let db_path = app_data_dir.join("cloudbridge.db");
-            let db = DatabaseManager::open(&db_path)
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            let db = Arc::new(
+                DatabaseManager::open(&db_path)
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?,
+            );
             let _ = db.record_activity(
                 "system",
                 "startup",
@@ -40,11 +44,20 @@ pub fn run() {
             registry.register(Arc::new(OneDriveProvider::new(Arc::clone(&rclone))));
             registry.register(Arc::new(GoogleDriveProvider::new(Arc::clone(&rclone))));
             registry.register(Arc::new(MegaProvider::new(Arc::clone(&rclone))));
+            let registry = Arc::new(registry);
+            let credentials = Arc::new(CredentialManager::os_default());
+            let account_manager = AccountManager::new(
+                Arc::clone(&db),
+                Arc::clone(&credentials),
+                Arc::clone(&registry),
+                Arc::clone(&rclone),
+            );
 
             app.manage(db);
             app.manage(rclone);
             app.manage(registry);
-            app.manage(CredentialManager::os_default());
+            app.manage(credentials);
+            app.manage(account_manager);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -54,6 +67,11 @@ pub fn run() {
             commands::get_setting,
             commands::set_setting,
             commands::check_rclone_status,
+            commands::list_provider_capabilities,
+            commands::list_accounts,
+            commands::connect_mega_account,
+            commands::validate_account,
+            commands::disconnect_account,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CloudBridge Tauri application");

@@ -25,6 +25,39 @@ export interface ActivityLogEntry {
   createdAt: string;
 }
 
+export interface RcloneStatus {
+  available: boolean;
+  version: string | null;
+  binaryPath: string | null;
+  error: string | null;
+}
+
+export type ProviderKind = "onedrive" | "gdrive" | "mega";
+
+export interface ProviderCapabilities {
+  provider: ProviderKind;
+  displayName: string;
+  supportsOauthPkce: boolean;
+  supportsResumableUpload: boolean;
+  supportsDeltaSync: boolean;
+  supportsReliableModTime: boolean;
+  supportsContentHash: boolean;
+  supportsBidirectionalSync: boolean;
+  limitations: string[];
+}
+
+export interface AccountRecord {
+  id: string;
+  provider: ProviderKind;
+  displayName: string;
+  accountIdentifier: string;
+  status: "connected" | "expired" | "disconnected" | "error";
+  credentialRef: string;
+  lastValidatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -51,4 +84,28 @@ export async function getSetting(key: string): Promise<string | null> {
 
 export async function setSetting(key: string, value: string): Promise<void> {
   return invokeCommand<void>("set_setting", { key, value });
+}
+
+export async function checkRcloneStatus(): Promise<RcloneStatus> {
+  return invokeCommand<RcloneStatus>("check_rclone_status");
+}
+
+export async function listProviderCapabilities(): Promise<ProviderCapabilities[]> {
+  return invokeCommand<ProviderCapabilities[]>("list_provider_capabilities");
+}
+
+export async function listAccounts(): Promise<AccountRecord[]> {
+  return invokeCommand<AccountRecord[]>("list_accounts");
+}
+
+export async function connectMegaAccount(email: string, password: string): Promise<AccountRecord> {
+  return invokeCommand<AccountRecord>("connect_mega_account", { email, password });
+}
+
+export async function validateAccount(accountId: string): Promise<AccountRecord> {
+  return invokeCommand<AccountRecord>("validate_account", { accountId });
+}
+
+export async function disconnectAccount(accountId: string): Promise<void> {
+  return invokeCommand<void>("disconnect_account", { accountId });
 }
