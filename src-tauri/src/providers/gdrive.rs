@@ -181,6 +181,7 @@ mod tests {
             expires_at: None,
             token_type: Some("Bearer".to_string()),
             client_id: "google-client-id".to_string(),
+            client_secret: None,
         })
         .unwrap();
 

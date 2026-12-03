@@ -10,7 +10,7 @@ use crate::providers::gdrive::{GDRIVE_AUTH_ENDPOINT, GDRIVE_SCOPES, GDRIVE_TOKEN
 use crate::providers::mega::MegaCredentialBundle;
 use crate::providers::oauth::{
     await_loopback_code, bind_loopback_listener, build_authorize_url, exchange_code_pkce,
-    generate_pkce, OAuthTokenBundle,
+    generate_pkce, is_token_expiring_soon, refresh_oauth_token, OAuthTokenBundle,
 };
 use crate::providers::onedrive::{
     ONEDRIVE_AUTH_ENDPOINT, ONEDRIVE_SCOPES, ONEDRIVE_TOKEN_ENDPOINT,
@@ -187,6 +187,7 @@ impl AccountManager {
             expires_at: raw.expiry,
             token_type: raw.token_type,
             client_id: String::new(),
+            client_secret: None,
         };
         let payload =
             serde_json::to_string(&bundle).map_err(|e| AppError::Internal(e.to_string()))?;
@@ -230,6 +231,7 @@ impl AccountManager {
         let payload = serde_json::to_string(&MegaCredentialBundle {
             email: trimmed_email.to_string(),
             obscured_password: obscured,
+            two_factor_code: None,
         })
         .map_err(|e| AppError::Internal(e.to_string()))?;
 
@@ -287,11 +289,42 @@ impl AccountManager {
         Ok(record)
     }
 
+    /// Loads the account's secret from the OS keyring and automatically refreshes OAuth tokens
+    /// if they are within 5 minutes of expiry (when a refresh token and client_id are present).
+    pub async fn ensure_fresh_secret(&self, account_id: &str) -> AppResult<String> {
+        let account = self.db.get_account(account_id)?;
+        let kind = ProviderKind::parse(&account.provider)?;
+        let secret = self.credentials.load_secret(&account.credential_ref)?;
+
+        let token_endpoint = match kind {
+            ProviderKind::OneDrive => ONEDRIVE_TOKEN_ENDPOINT,
+            ProviderKind::GoogleDrive => GDRIVE_TOKEN_ENDPOINT,
+            ProviderKind::Mega => return Ok(secret),
+        };
+
+        if let Ok(bundle) = serde_json::from_str::<OAuthTokenBundle>(&secret) {
+            if is_token_expiring_soon(&bundle, 300)
+                && bundle.refresh_token.is_some()
+                && !bundle.client_id.trim().is_empty()
+            {
+                if let Ok(refreshed) = refresh_oauth_token(token_endpoint, &bundle).await {
+                    let updated_payload = serde_json::to_string(&refreshed)
+                        .map_err(|e| AppError::Internal(e.to_string()))?;
+                    self.credentials
+                        .store_secret(&account.credential_ref, &updated_payload)?;
+                    return Ok(updated_payload);
+                }
+            }
+        }
+
+        Ok(secret)
+    }
+
     pub async fn validate_account(&self, account_id: &str) -> AppResult<AccountRecord> {
         let account = self.db.get_account(account_id)?;
         let kind = ProviderKind::parse(&account.provider)?;
         let provider = self.registry.get(kind)?;
-        let secret = self.credentials.load_secret(&account.credential_ref)?;
+        let secret = self.ensure_fresh_secret(account_id).await?;
 
         let validation = provider.validate_connection(&secret).await?;
         let now = Utc::now().to_rfc3339();
@@ -307,6 +340,12 @@ impl AccountManager {
 
     pub fn disconnect_account(&self, account_id: &str) -> AppResult<()> {
         let account = self.db.get_account(account_id)?;
+        let (transfers, sync_profiles) = self.db.count_account_references(account_id)?;
+        if transfers > 0 || sync_profiles > 0 {
+            return Err(AppError::Validation(format!(
+                "Cannot disconnect account while {transfers} transfer(s) and {sync_profiles} sync profile(s) reference it."
+            )));
+        }
         self.credentials.delete_secret(&account.credential_ref)?;
         self.db.delete_account(account_id)?;
         let _ = self.db.record_activity(

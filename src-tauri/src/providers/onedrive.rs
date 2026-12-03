@@ -71,32 +71,41 @@ impl CloudProvider for OneDriveProvider {
             .await
             .map_err(|e| AppError::Provider(format!("Microsoft Graph request failed: {e}")))?;
 
-        if !resp.status().is_success() {
+        if resp.status().is_success() {
+            let user: GraphUser = resp.json().await.map_err(|e| {
+                AppError::Provider(format!("Invalid Microsoft Graph response: {e}"))
+            })?;
+
+            let identifier = user.mail.or(user.user_principal_name).unwrap_or(user.id);
+            let display = user.display_name.unwrap_or_else(|| identifier.clone());
+
             return Ok(AccountValidation {
+                valid: true,
+                account_identifier: identifier,
+                display_name: display,
+                message: None,
+            });
+        }
+
+        // Fallback: validate directly via Rclone's OneDrive backend.
+        match self.list_items(secret_payload, "/", None).await {
+            Ok(_) => Ok(AccountValidation {
+                valid: true,
+                account_identifier: "onedrive-oauth".to_string(),
+                display_name: "Microsoft OneDrive".to_string(),
+                message: None,
+            }),
+            Err(err) => Ok(AccountValidation {
                 valid: false,
                 account_identifier: String::new(),
                 display_name: String::new(),
                 message: Some(format!(
-                    "OneDrive token validation failed (HTTP {})",
-                    resp.status()
+                    "OneDrive validation failed (HTTP {}): {}",
+                    resp.status(),
+                    err
                 )),
-            });
+            }),
         }
-
-        let user: GraphUser = resp
-            .json()
-            .await
-            .map_err(|e| AppError::Provider(format!("Invalid Microsoft Graph response: {e}")))?;
-
-        let identifier = user.mail.or(user.user_principal_name).unwrap_or(user.id);
-        let display = user.display_name.unwrap_or_else(|| identifier.clone());
-
-        Ok(AccountValidation {
-            valid: true,
-            account_identifier: identifier,
-            display_name: display,
-            message: None,
-        })
     }
 
     async fn list_items(
@@ -159,6 +168,7 @@ mod tests {
             expires_at: None,
             token_type: Some("Bearer".to_string()),
             client_id: "ms-client-id".to_string(),
+            client_secret: None,
         })
         .unwrap();
 

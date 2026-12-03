@@ -525,6 +525,28 @@ impl DatabaseManager {
         Ok(())
     }
 
+    pub fn count_account_references(&self, account_id: &str) -> AppResult<(i64, i64)> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let transfers: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM transfers WHERE source_account_id = ?1 OR destination_account_id = ?1",
+                params![account_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let sync_profiles: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sync_profiles WHERE source_account_id = ?1 OR destination_account_id = ?1",
+                params![account_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok((transfers, sync_profiles))
+    }
+
     pub fn create_transfer_with_items(
         &self,
         transfer: &TransferRecord,

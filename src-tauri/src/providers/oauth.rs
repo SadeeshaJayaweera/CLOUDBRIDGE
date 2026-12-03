@@ -18,6 +18,20 @@ pub struct OAuthTokenBundle {
     pub expires_at: Option<String>,
     pub token_type: Option<String>,
     pub client_id: String,
+    #[serde(default)]
+    pub client_secret: Option<String>,
+}
+
+/// Returns `true` if `expires_at` is present and within `buffer_seconds` of `Utc::now()`.
+pub fn is_token_expiring_soon(bundle: &OAuthTokenBundle, buffer_seconds: i64) -> bool {
+    let Some(exp_str) = bundle.expires_at.as_deref() else {
+        return false;
+    };
+    let Ok(exp) = chrono::DateTime::parse_from_rfc3339(exp_str) else {
+        return false;
+    };
+    exp.with_timezone(&chrono::Utc)
+        <= chrono::Utc::now() + chrono::Duration::seconds(buffer_seconds)
 }
 
 #[derive(Debug, Clone)]
@@ -189,6 +203,7 @@ pub async fn exchange_code_pkce(
         expires_at,
         token_type: parsed.token_type,
         client_id: client_id.to_string(),
+        client_secret: client_secret.map(|s| s.to_string()),
     })
 }
 
@@ -237,6 +252,7 @@ pub async fn refresh_oauth_token(
         expires_at,
         token_type: parsed.token_type.or_else(|| bundle.token_type.clone()),
         client_id: bundle.client_id.clone(),
+        client_secret: bundle.client_secret.clone(),
     })
 }
 
