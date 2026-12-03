@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+dist-ssr/
+*.local
+
+# Tauri & Rust
+src-tauri/target/
+src-tauri/gen/schemas/
+Cargo.lock.bak
+
+# Bundled sidecar binaries (fetched during build/CI)
+src-tauri/binaries/rclone*
+
+# Local databases & runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Secrets, environment & ephemeral configs
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+rclone.conf
+*.rclone.conf
+
+# Editor & OS
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# Test & coverage
+coverage/
+playwright-report/
+test-results/
