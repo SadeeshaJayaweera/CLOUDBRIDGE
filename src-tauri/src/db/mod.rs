@@ -29,6 +29,42 @@ pub struct AccountRecord {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferRecord {
+    pub id: String,
+    pub source_account_id: String,
+    pub destination_account_id: String,
+    pub source_path: String,
+    pub destination_path: String,
+    pub conflict_policy: String,
+    pub status: String,
+    pub total_files: i64,
+    pub completed_files: i64,
+    pub failed_files: i64,
+    pub total_bytes: i64,
+    pub transferred_bytes: i64,
+    pub error_message: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferItemRecord {
+    pub id: String,
+    pub transfer_id: String,
+    pub relative_path: String,
+    pub size_bytes: i64,
+    pub transferred_bytes: i64,
+    pub status: String,
+    pub checksum_verified: bool,
+    pub retry_count: i64,
+    pub error_message: Option<String>,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DashboardSummary {
@@ -429,6 +465,217 @@ impl DatabaseManager {
             .map_err(|e| AppError::Database(e.to_string()))?;
         Ok(())
     }
+
+    pub fn create_transfer_with_items(
+        &self,
+        transfer: &TransferRecord,
+        items: &[TransferItemRecord],
+    ) -> AppResult<()> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        tx.execute(
+            "INSERT INTO transfers (id, source_account_id, destination_account_id, source_path, destination_path, conflict_policy, status, total_files, completed_files, failed_files, total_bytes, transferred_bytes, error_message, created_at, updated_at, completed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            params![
+                transfer.id,
+                transfer.source_account_id,
+                transfer.destination_account_id,
+                transfer.source_path,
+                transfer.destination_path,
+                transfer.conflict_policy,
+                transfer.status,
+                transfer.total_files,
+                transfer.completed_files,
+                transfer.failed_files,
+                transfer.total_bytes,
+                transfer.transferred_bytes,
+                transfer.error_message,
+                transfer.created_at,
+                transfer.updated_at,
+                transfer.completed_at
+            ],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        for item in items {
+            tx.execute(
+                "INSERT INTO transfer_items (id, transfer_id, relative_path, size_bytes, transferred_bytes, status, checksum_verified, retry_count, error_message, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    item.id,
+                    item.transfer_id,
+                    item.relative_path,
+                    item.size_bytes,
+                    item.transferred_bytes,
+                    item.status,
+                    if item.checksum_verified { 1 } else { 0 },
+                    item.retry_count,
+                    item.error_message,
+                    item.updated_at
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        }
+
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn list_transfers(&self) -> AppResult<Vec<TransferRecord>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, source_account_id, destination_account_id, source_path, destination_path, conflict_policy, status, total_files, completed_files, failed_files, total_bytes, transferred_bytes, error_message, created_at, updated_at, completed_at
+                 FROM transfers
+                 ORDER BY created_at DESC",
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], map_transfer_row)
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| AppError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_transfer(&self, transfer_id: &str) -> AppResult<TransferRecord> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.query_row(
+            "SELECT id, source_account_id, destination_account_id, source_path, destination_path, conflict_policy, status, total_files, completed_files, failed_files, total_bytes, transferred_bytes, error_message, created_at, updated_at, completed_at
+             FROM transfers WHERE id = ?1",
+            params![transfer_id],
+            map_transfer_row,
+        )
+        .optional()
+        .map_err(|e| AppError::Database(e.to_string()))?
+        .ok_or_else(|| AppError::Validation(format!("Transfer not found: {transfer_id}")))
+    }
+
+    pub fn list_transfer_items(&self, transfer_id: &str) -> AppResult<Vec<TransferItemRecord>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, transfer_id, relative_path, size_bytes, transferred_bytes, status, checksum_verified, retry_count, error_message, updated_at
+                 FROM transfer_items WHERE transfer_id = ?1 ORDER BY relative_path ASC",
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map(params![transfer_id], |row| {
+                Ok(TransferItemRecord {
+                    id: row.get(0)?,
+                    transfer_id: row.get(1)?,
+                    relative_path: row.get(2)?,
+                    size_bytes: row.get(3)?,
+                    transferred_bytes: row.get(4)?,
+                    status: row.get(5)?,
+                    checksum_verified: row.get::<_, i64>(6)? != 0,
+                    retry_count: row.get(7)?,
+                    error_message: row.get(8)?,
+                    updated_at: row.get(9)?,
+                })
+            })
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| AppError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn update_transfer_status(
+        &self,
+        transfer_id: &str,
+        status: &str,
+        completed_files: i64,
+        failed_files: i64,
+        transferred_bytes: i64,
+        error_message: Option<&str>,
+    ) -> AppResult<()> {
+        let now = Utc::now().to_rfc3339();
+        let completed_at = if matches!(status, "completed" | "partial" | "failed" | "cancelled") {
+            Some(now.clone())
+        } else {
+            None
+        };
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "UPDATE transfers
+             SET status = ?1, completed_files = ?2, failed_files = ?3, transferred_bytes = ?4, error_message = ?5, updated_at = ?6, completed_at = COALESCE(?7, completed_at)
+             WHERE id = ?8",
+            params![
+                status,
+                completed_files,
+                failed_files,
+                transferred_bytes,
+                error_message,
+                now,
+                completed_at,
+                transfer_id
+            ],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn mark_interrupted_transfers_paused(&self) -> AppResult<usize> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let count = conn
+            .execute(
+                "UPDATE transfers
+                 SET status = 'paused', error_message = 'Interrupted by application restart; ready to resume', updated_at = ?1
+                 WHERE status = 'running'",
+                params![Utc::now().to_rfc3339()],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(count)
+    }
+}
+
+fn map_transfer_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TransferRecord> {
+    Ok(TransferRecord {
+        id: row.get(0)?,
+        source_account_id: row.get(1)?,
+        destination_account_id: row.get(2)?,
+        source_path: row.get(3)?,
+        destination_path: row.get(4)?,
+        conflict_policy: row.get(5)?,
+        status: row.get(6)?,
+        total_files: row.get(7)?,
+        completed_files: row.get(8)?,
+        failed_files: row.get(9)?,
+        total_bytes: row.get(10)?,
+        transferred_bytes: row.get(11)?,
+        error_message: row.get(12)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
+        completed_at: row.get(15)?,
+    })
 }
 
 #[cfg(unix)]
