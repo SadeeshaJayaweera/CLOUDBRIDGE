@@ -110,7 +110,7 @@ mod tests {
             Arc::clone(&registry),
             Arc::clone(&rclone),
         ));
-        let sync_mgr = SyncManager::new(Arc::clone(&db), creds, registry, executor);
+        let sync_mgr = SyncManager::new(Arc::clone(&db), creds, registry, executor, rclone);
         let profile = sync_mgr
             .create_profile(CreateSyncProfileRequest {
                 name: "Test".to_string(),

@@ -17,7 +17,7 @@ use crate::migration::{MigrationPlanPreview, MigrationPlanRequest, MigrationPlan
 use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderKind, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
 use crate::sync::conflict_resolver::ConflictResolver;
-use crate::sync::{CreateSyncProfileRequest, SyncManager};
+use crate::sync::{CreateSyncProfileRequest, SyncDryRunPreview, SyncManager};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -232,6 +232,14 @@ pub fn set_sync_profile_enabled(
     enabled: bool,
 ) -> AppResult<()> {
     sync_mgr.set_enabled(&profile_id, enabled)
+}
+
+#[tauri::command]
+pub async fn preview_sync_profile(
+    sync_mgr: State<'_, Arc<SyncManager>>,
+    profile_id: String,
+) -> AppResult<SyncDryRunPreview> {
+    sync_mgr.preview_sync(&profile_id).await
 }
 
 #[tauri::command]

@@ -311,8 +311,37 @@ export async function setSyncProfileEnabled(profileId: string, enabled: boolean)
   return invokeCommand<void>("set_sync_profile_enabled", { profileId, enabled });
 }
 
+export interface SyncDryRunPreview {
+  profileId: string;
+  newCount: number;
+  modifiedCount: number;
+  deletedCount: number;
+  conflictCount: number;
+  deletionProtectionNotice: string;
+}
+
+export interface SyncRunRecord {
+  id: string;
+  profileId: string;
+  status: string;
+  filesAdded: number;
+  filesUpdated: number;
+  conflictsDetected: number;
+  errorMessage: string | null;
+  startedAt: string;
+  completedAt: string | null;
+}
+
 export async function runSyncProfile(profileId: string): Promise<void> {
   return invokeCommand<void>("run_sync_profile", { profileId });
+}
+
+export async function previewSyncProfile(profileId: string): Promise<SyncDryRunPreview> {
+  return invokeCommand<SyncDryRunPreview>("preview_sync_profile", { profileId });
+}
+
+export async function listSyncRuns(profileId: string): Promise<SyncRunRecord[]> {
+  return invokeCommand<SyncRunRecord[]>("list_sync_runs", { profileId });
 }
 
 export async function listConflicts(onlyPending = true): Promise<ConflictRecord[]> {

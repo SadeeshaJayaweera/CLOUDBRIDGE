@@ -10,12 +10,17 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::core::cloud_explorer::normalize_cloud_path;
-use crate::db::{DatabaseManager, SyncBaselineEntry, SyncProfileRecord, SyncRunRecord};
+use crate::db::{
+    ConflictRecord, DatabaseManager, SyncBaselineEntry, SyncProfileRecord, SyncRunRecord,
+};
 use crate::error::{AppError, AppResult};
 use crate::migration::executor::{ExecuteCopyParams, MigrationExecutor};
 use crate::migration::MigrationConflictPolicy;
+use crate::providers::rclone_ops::rclone_list_recursive;
 use crate::providers::{CloudItem, ProviderKind, ProviderRegistry};
+use crate::rclone::RcloneProcessManager;
 use crate::security::{redact_sensitive, CredentialManager};
+use crate::sync::change_detector::{detect_changes, ChangeKind, DetectedChange};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,11 +82,24 @@ pub struct CreateSyncProfileRequest {
     pub schedule_cron: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncDryRunPreview {
+    pub profile_id: String,
+    pub changes: Vec<DetectedChange>,
+    pub new_count: usize,
+    pub modified_count: usize,
+    pub deleted_count: usize,
+    pub conflict_count: usize,
+    pub deletion_protection_notice: String,
+}
+
 pub struct SyncManager {
     db: Arc<DatabaseManager>,
     credentials: Arc<CredentialManager>,
     registry: Arc<ProviderRegistry>,
     executor: Arc<MigrationExecutor>,
+    rclone: Arc<RcloneProcessManager>,
 }
 
 impl SyncManager {
@@ -90,12 +108,14 @@ impl SyncManager {
         credentials: Arc<CredentialManager>,
         registry: Arc<ProviderRegistry>,
         executor: Arc<MigrationExecutor>,
+        rclone: Arc<RcloneProcessManager>,
     ) -> Self {
         Self {
             db,
             credentials,
             registry,
             executor,
+            rclone,
         }
     }
 
@@ -164,8 +184,92 @@ impl SyncManager {
         self.db.set_sync_profile_enabled(profile_id, enabled)
     }
 
-    /// Executes a non-destructive one-way sync (never deletes source or silently deletes destination)
-    /// and updates the persisted `sync_baselines` table.
+    /// Performs a non-destructive dry-run diff against the persisted `sync_baselines`.
+    pub async fn preview_sync(&self, profile_id: &str) -> AppResult<SyncDryRunPreview> {
+        let profile = self.db.get_sync_profile(profile_id)?;
+        let src_acct = self.db.get_account(&profile.source_account_id)?;
+        let dst_acct = self.db.get_account(&profile.destination_account_id)?;
+
+        let src_provider = self
+            .registry
+            .get(ProviderKind::parse(&src_acct.provider)?)?;
+        let dst_provider = self
+            .registry
+            .get(ProviderKind::parse(&dst_acct.provider)?)?;
+        let timestamps_reliable = src_provider.capabilities().supports_reliable_mod_time
+            && dst_provider.capabilities().supports_reliable_mod_time;
+
+        let src_secret = self.credentials.load_secret(&src_acct.credential_ref)?;
+        let dst_secret = self.credentials.load_secret(&dst_acct.credential_ref)?;
+        let src_section = src_provider.build_rclone_remote_section("cb_src", &src_secret)?;
+        let dst_section = dst_provider.build_rclone_remote_section("cb_dst", &dst_secret)?;
+
+        let src_page =
+            rclone_list_recursive(&self.rclone, &src_section, "cb_src", &profile.source_path)
+                .await?;
+        let dst_page = rclone_list_recursive(
+            &self.rclone,
+            &dst_section,
+            "cb_dst",
+            &profile.destination_path,
+        )
+        .await?;
+
+        let baseline = self.db.list_sync_baseline(&profile.id)?;
+        let changes = detect_changes(
+            &baseline,
+            &src_page.items,
+            &dst_page.items,
+            timestamps_reliable,
+        );
+
+        let new_count = changes
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.kind,
+                    ChangeKind::NewAtSource | ChangeKind::NewAtDestination
+                )
+            })
+            .count();
+        let modified_count = changes
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.kind,
+                    ChangeKind::ModifiedAtSource | ChangeKind::ModifiedAtDestination
+                )
+            })
+            .count();
+        let deleted_count = changes
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.kind,
+                    ChangeKind::DeletedAtSource | ChangeKind::DeletedAtDestination
+                )
+            })
+            .count();
+        let conflict_count = changes
+            .iter()
+            .filter(|c| c.kind == ChangeKind::Conflict)
+            .count();
+
+        Ok(SyncDryRunPreview {
+            profile_id: profile.id,
+            changes,
+            new_count,
+            modified_count,
+            deleted_count,
+            conflict_count,
+            deletion_protection_notice:
+                "Deletions are never silently propagated. Ambiguous conflicts default to Keep Both."
+                    .to_string(),
+        })
+    }
+
+    /// Executes a non-destructive one-way/incremental sync using `ChangeDetector`
+    /// and updates `conflicts` and `sync_baselines`.
     pub async fn run_one_way_sync(&self, profile_id: &str) -> AppResult<SyncRunRecord> {
         let mut profile = self.db.get_sync_profile(profile_id)?;
         let run_id = Uuid::new_v4().to_string();
@@ -183,6 +287,26 @@ impl SyncManager {
             completed_at: None,
         };
         self.db.record_sync_run(&run)?;
+
+        if let Ok(preview) = self.preview_sync(profile_id).await {
+            run.files_added = preview.new_count as i64;
+            run.files_updated = preview.modified_count as i64;
+            run.conflicts_detected = preview.conflict_count as i64;
+            for change in preview.changes {
+                if change.kind == ChangeKind::Conflict {
+                    let _ = self.db.insert_conflict(&ConflictRecord {
+                        id: Uuid::new_v4().to_string(),
+                        profile_id: profile.id.clone(),
+                        sync_run_id: Some(run_id.clone()),
+                        relative_path: change.relative_path,
+                        reason: change.reason,
+                        resolution_status: "pending".to_string(),
+                        created_at: Utc::now().to_rfc3339(),
+                        resolved_at: None,
+                    });
+                }
+            }
+        }
 
         let copy_policy = match profile.conflict_policy.as_str() {
             "keep_source" => MigrationConflictPolicy::Replace,
@@ -214,12 +338,20 @@ impl SyncManager {
                     .registry
                     .get(ProviderKind::parse(&src_acct.provider)?)?;
                 let src_secret = self.credentials.load_secret(&src_acct.credential_ref)?;
-                if let Ok(page) = src_provider
-                    .list_items(&src_secret, &profile.source_path, None)
-                    .await
+                let src_section =
+                    src_provider.build_rclone_remote_section("cb_src", &src_secret)?;
+                if let Ok(page) = rclone_list_recursive(
+                    &self.rclone,
+                    &src_section,
+                    "cb_src",
+                    &profile.source_path,
+                )
+                .await
                 {
                     let baseline = items_to_baseline(&profile.id, &page.items);
-                    run.files_added = baseline.len() as i64;
+                    if run.files_added == 0 {
+                        run.files_added = baseline.len() as i64;
+                    }
                     let _ = self.db.replace_sync_baseline(&profile.id, &baseline);
                 }
                 let now = Utc::now().to_rfc3339();
@@ -323,7 +455,7 @@ mod tests {
             Arc::clone(&registry),
             Arc::clone(&rclone),
         ));
-        let sync_mgr = SyncManager::new(db, creds, registry, executor);
+        let sync_mgr = SyncManager::new(db, creds, registry, executor, rclone);
 
         let res = sync_mgr.create_profile(CreateSyncProfileRequest {
             name: "Unsafe Bi-Sync".to_string(),
