@@ -65,6 +65,65 @@ pub struct TransferItemRecord {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncProfileRecord {
+    pub id: String,
+    pub name: String,
+    pub source_account_id: String,
+    pub destination_account_id: String,
+    pub source_path: String,
+    pub destination_path: String,
+    pub mode: String,
+    pub conflict_policy: String,
+    pub schedule_cron: Option<String>,
+    pub enabled: bool,
+    pub last_run_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncRunRecord {
+    pub id: String,
+    pub profile_id: String,
+    pub status: String,
+    pub files_added: i64,
+    pub files_updated: i64,
+    pub conflicts_detected: i64,
+    pub error_message: Option<String>,
+    pub started_at: String,
+    pub completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncBaselineEntry {
+    pub id: String,
+    pub profile_id: String,
+    pub relative_path: String,
+    pub size_bytes: i64,
+    pub source_modified_at: Option<String>,
+    pub destination_modified_at: Option<String>,
+    pub source_hash: Option<String>,
+    pub destination_hash: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictRecord {
+    pub id: String,
+    pub profile_id: String,
+    pub sync_run_id: Option<String>,
+    pub relative_path: String,
+    pub reason: String,
+    pub resolution_status: String,
+    pub created_at: String,
+    pub resolved_at: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DashboardSummary {
@@ -655,6 +714,322 @@ impl DatabaseManager {
             .map_err(|e| AppError::Database(e.to_string()))?;
         Ok(count)
     }
+
+    pub fn upsert_sync_profile(&self, profile: &SyncProfileRecord) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "INSERT INTO sync_profiles (id, name, source_account_id, destination_account_id, source_path, destination_path, mode, conflict_policy, schedule_cron, enabled, last_run_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name,
+               mode = excluded.mode,
+               conflict_policy = excluded.conflict_policy,
+               schedule_cron = excluded.schedule_cron,
+               enabled = excluded.enabled,
+               last_run_at = excluded.last_run_at,
+               updated_at = excluded.updated_at",
+            params![
+                profile.id,
+                profile.name,
+                profile.source_account_id,
+                profile.destination_account_id,
+                profile.source_path,
+                profile.destination_path,
+                profile.mode,
+                profile.conflict_policy,
+                profile.schedule_cron,
+                if profile.enabled { 1 } else { 0 },
+                profile.last_run_at,
+                profile.created_at,
+                profile.updated_at
+            ],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn list_sync_profiles(&self) -> AppResult<Vec<SyncProfileRecord>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, source_account_id, destination_account_id, source_path, destination_path, mode, conflict_policy, schedule_cron, enabled, last_run_at, created_at, updated_at
+                 FROM sync_profiles ORDER BY created_at DESC",
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let rows = stmt
+            .query_map([], map_sync_profile_row)
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| AppError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_sync_profile(&self, profile_id: &str) -> AppResult<SyncProfileRecord> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.query_row(
+            "SELECT id, name, source_account_id, destination_account_id, source_path, destination_path, mode, conflict_policy, schedule_cron, enabled, last_run_at, created_at, updated_at
+             FROM sync_profiles WHERE id = ?1",
+            params![profile_id],
+            map_sync_profile_row,
+        )
+        .optional()
+        .map_err(|e| AppError::Database(e.to_string()))?
+        .ok_or_else(|| AppError::Validation(format!("Sync profile not found: {profile_id}")))
+    }
+
+    pub fn set_sync_profile_enabled(&self, profile_id: &str, enabled: bool) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "UPDATE sync_profiles SET enabled = ?1, updated_at = ?2 WHERE id = ?3",
+            params![
+                if enabled { 1 } else { 0 },
+                Utc::now().to_rfc3339(),
+                profile_id
+            ],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn record_sync_run(&self, run: &SyncRunRecord) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "INSERT INTO sync_runs (id, profile_id, status, files_added, files_updated, conflicts_detected, error_message, started_at, completed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+               status = excluded.status,
+               files_added = excluded.files_added,
+               files_updated = excluded.files_updated,
+               conflicts_detected = excluded.conflicts_detected,
+               error_message = excluded.error_message,
+               completed_at = excluded.completed_at",
+            params![
+                run.id,
+                run.profile_id,
+                run.status,
+                run.files_added,
+                run.files_updated,
+                run.conflicts_detected,
+                run.error_message,
+                run.started_at,
+                run.completed_at
+            ],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn list_sync_runs(&self, profile_id: &str) -> AppResult<Vec<SyncRunRecord>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, profile_id, status, files_added, files_updated, conflicts_detected, error_message, started_at, completed_at
+                 FROM sync_runs WHERE profile_id = ?1 ORDER BY started_at DESC LIMIT 25",
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![profile_id], |row| {
+                Ok(SyncRunRecord {
+                    id: row.get(0)?,
+                    profile_id: row.get(1)?,
+                    status: row.get(2)?,
+                    files_added: row.get(3)?,
+                    files_updated: row.get(4)?,
+                    conflicts_detected: row.get(5)?,
+                    error_message: row.get(6)?,
+                    started_at: row.get(7)?,
+                    completed_at: row.get(8)?,
+                })
+            })
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| AppError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn replace_sync_baseline(
+        &self,
+        profile_id: &str,
+        entries: &[SyncBaselineEntry],
+    ) -> AppResult<()> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        tx.execute(
+            "DELETE FROM sync_baselines WHERE profile_id = ?1",
+            params![profile_id],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        for entry in entries {
+            tx.execute(
+                "INSERT INTO sync_baselines (id, profile_id, relative_path, size_bytes, source_modified_at, destination_modified_at, source_hash, destination_hash, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    entry.id,
+                    entry.profile_id,
+                    entry.relative_path,
+                    entry.size_bytes,
+                    entry.source_modified_at,
+                    entry.destination_modified_at,
+                    entry.source_hash,
+                    entry.destination_hash,
+                    entry.updated_at
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        }
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn list_sync_baseline(&self, profile_id: &str) -> AppResult<Vec<SyncBaselineEntry>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, profile_id, relative_path, size_bytes, source_modified_at, destination_modified_at, source_hash, destination_hash, updated_at
+                 FROM sync_baselines WHERE profile_id = ?1",
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![profile_id], |row| {
+                Ok(SyncBaselineEntry {
+                    id: row.get(0)?,
+                    profile_id: row.get(1)?,
+                    relative_path: row.get(2)?,
+                    size_bytes: row.get(3)?,
+                    source_modified_at: row.get(4)?,
+                    destination_modified_at: row.get(5)?,
+                    source_hash: row.get(6)?,
+                    destination_hash: row.get(7)?,
+                    updated_at: row.get(8)?,
+                })
+            })
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| AppError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn insert_conflict(&self, conflict: &ConflictRecord) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "INSERT INTO conflicts (id, profile_id, sync_run_id, relative_path, reason, resolution_status, created_at, resolved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                conflict.id,
+                conflict.profile_id,
+                conflict.sync_run_id,
+                conflict.relative_path,
+                conflict.reason,
+                conflict.resolution_status,
+                conflict.created_at,
+                conflict.resolved_at
+            ],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn list_conflicts(&self, only_pending: bool) -> AppResult<Vec<ConflictRecord>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        let sql = if only_pending {
+            "SELECT id, profile_id, sync_run_id, relative_path, reason, resolution_status, created_at, resolved_at
+             FROM conflicts WHERE resolution_status = 'pending' ORDER BY created_at DESC"
+        } else {
+            "SELECT id, profile_id, sync_run_id, relative_path, reason, resolution_status, created_at, resolved_at
+             FROM conflicts ORDER BY created_at DESC"
+        };
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(ConflictRecord {
+                    id: row.get(0)?,
+                    profile_id: row.get(1)?,
+                    sync_run_id: row.get(2)?,
+                    relative_path: row.get(3)?,
+                    reason: row.get(4)?,
+                    resolution_status: row.get(5)?,
+                    created_at: row.get(6)?,
+                    resolved_at: row.get(7)?,
+                })
+            })
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| AppError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn resolve_conflict(&self, conflict_id: &str, resolution_status: &str) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Database("Database mutex poisoned".to_string()))?;
+        conn.execute(
+            "UPDATE conflicts SET resolution_status = ?1, resolved_at = ?2 WHERE id = ?3",
+            params![resolution_status, Utc::now().to_rfc3339(), conflict_id],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+}
+
+fn map_sync_profile_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SyncProfileRecord> {
+    Ok(SyncProfileRecord {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        source_account_id: row.get(2)?,
+        destination_account_id: row.get(3)?,
+        source_path: row.get(4)?,
+        destination_path: row.get(5)?,
+        mode: row.get(6)?,
+        conflict_policy: row.get(7)?,
+        schedule_cron: row.get(8)?,
+        enabled: row.get::<_, i64>(9)? != 0,
+        last_run_at: row.get(10)?,
+        created_at: row.get(11)?,
+        updated_at: row.get(12)?,
+    })
 }
 
 fn map_transfer_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TransferRecord> {
