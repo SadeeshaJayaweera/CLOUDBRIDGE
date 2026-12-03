@@ -5,6 +5,7 @@ import { ConnectedAccountsView } from "@/features/accounts/ConnectedAccountsView
 import { DashboardView } from "@/features/dashboard/DashboardView";
 import { CloudExplorerView } from "@/features/explorer/CloudExplorerView";
 import { ActivityHistoryView } from "@/features/history/ActivityHistoryView";
+import { MigrationWizardView } from "@/features/migration/MigrationWizardView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutView } from "@/features/system/AboutView";
 import { PlannedFeatureView } from "@/features/system/PlannedFeatureView";
@@ -132,6 +133,8 @@ export default function App() {
         );
       case "explorer":
         return <CloudExplorerView accounts={accounts} />;
+      case "migrate":
+        return <MigrationWizardView accounts={accounts} />;
       case "history":
         return <ActivityHistoryView activities={activities} />;
       case "security":

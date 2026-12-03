@@ -7,6 +7,7 @@ use crate::core::account_manager::AccountManager;
 use crate::core::cloud_explorer::CloudExplorer;
 use crate::db::{AccountRecord, ActivityLogEntry, DashboardSummary, DatabaseManager};
 use crate::error::AppResult;
+use crate::migration::{MigrationPlanPreview, MigrationPlanRequest, MigrationPlanner};
 use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
 
@@ -119,6 +120,14 @@ pub async fn create_cloud_folder(
     folder_path: String,
 ) -> AppResult<CloudItem> {
     explorer.create_folder(&account_id, &folder_path).await
+}
+
+#[tauri::command]
+pub async fn plan_migration(
+    planner: State<'_, MigrationPlanner>,
+    request: MigrationPlanRequest,
+) -> AppResult<MigrationPlanPreview> {
+    planner.plan_migration(request).await
 }
 
 #[cfg(test)]

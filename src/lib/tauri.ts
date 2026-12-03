@@ -138,9 +138,42 @@ export async function browseCloudFolder(
   });
 }
 
+export type MigrationConflictPolicy = "skip" | "replace" | "keep_both";
+
+export interface MigrationPlanRequest {
+  sourceAccountId: string;
+  sourcePath: string;
+  destinationAccountId: string;
+  destinationPath: string;
+  conflictPolicy: MigrationConflictPolicy;
+}
+
+export interface PlannedTransferItem {
+  name: string;
+  relativePath: string;
+  sizeBytes: number;
+  existsAtDestination: boolean;
+}
+
+export interface MigrationPlanPreview {
+  totalFiles: number;
+  totalBytes: number;
+  existingDestinationCount: number;
+  conflictPolicy: MigrationConflictPolicy;
+  items: PlannedTransferItem[];
+  warnings: string[];
+  relayNotice: string;
+}
+
 export async function createCloudFolder(
   accountId: string,
   folderPath: string
 ): Promise<CloudItem> {
   return invokeCommand<CloudItem>("create_cloud_folder", { accountId, folderPath });
+}
+
+export async function planMigration(
+  request: MigrationPlanRequest
+): Promise<MigrationPlanPreview> {
+  return invokeCommand<MigrationPlanPreview>("plan_migration", { request });
 }
