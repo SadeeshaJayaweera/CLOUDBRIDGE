@@ -10,6 +10,18 @@ pub enum AppError {
     #[error("Validation error: {0}")]
     Validation(String),
 
+    #[error("Security error: {0}")]
+    Security(String),
+
+    #[error("Rclone engine error: {0}")]
+    Rclone(String),
+
+    #[error("Provider error: {0}")]
+    Provider(String),
+
+    #[error("Operation not supported: {0}")]
+    NotSupported(String),
+
     #[error("Internal error: {0}")]
     Internal(String),
 }
@@ -29,6 +41,10 @@ impl Serialize for AppError {
         let code = match self {
             AppError::Database(_) => "DATABASE_ERROR",
             AppError::Validation(_) => "VALIDATION_ERROR",
+            AppError::Security(_) => "SECURITY_ERROR",
+            AppError::Rclone(_) => "RCLONE_ERROR",
+            AppError::Provider(_) => "PROVIDER_ERROR",
+            AppError::NotSupported(_) => "NOT_SUPPORTED",
             AppError::Internal(_) => "INTERNAL_ERROR",
         };
         SerializedError {

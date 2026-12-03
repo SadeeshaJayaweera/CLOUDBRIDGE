@@ -3,6 +3,7 @@ use tauri::State;
 
 use crate::db::{ActivityLogEntry, DashboardSummary, DatabaseManager};
 use crate::error::AppResult;
+use crate::rclone::{RcloneProcessManager, RcloneStatus};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +45,13 @@ pub fn get_setting(db: State<'_, DatabaseManager>, key: String) -> AppResult<Opt
 #[tauri::command]
 pub fn set_setting(db: State<'_, DatabaseManager>, key: String, value: String) -> AppResult<()> {
     db.set_setting(&key, &value)
+}
+
+#[tauri::command]
+pub async fn check_rclone_status(
+    rclone: State<'_, RcloneProcessManager>,
+) -> AppResult<RcloneStatus> {
+    rclone.verify_version().await
 }
 
 #[cfg(test)]
