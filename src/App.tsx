@@ -7,10 +7,14 @@ import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutView } from "@/features/system/AboutView";
 import { PlannedFeatureView } from "@/features/system/PlannedFeatureView";
 import { SecurityPrivacyView } from "@/features/system/SecurityPrivacyView";
-import { useTheme } from "@/hooks/useTheme";
+import { useTheme, type ThemePreference } from "@/hooks/useTheme";
 import {
   getAppInfo,
+  getDashboardSummary,
+  getSetting,
   isTauriRuntime,
+  listActivityLogs,
+  setSetting,
   type ActivityLogEntry,
   type AppInfo,
   type DashboardSummary,
@@ -29,18 +33,40 @@ const EMPTY_SUMMARY: DashboardSummary = {
 export default function App() {
   const [activeRoute, setActiveRoute] = useState<AppRoute>("dashboard");
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
-  const [summary] = useState<DashboardSummary>(EMPTY_SUMMARY);
-  const [activities] = useState<ActivityLogEntry[]>([]);
+  const [summary, setSummary] = useState<DashboardSummary>(EMPTY_SUMMARY);
+  const [activities, setActivities] = useState<ActivityLogEntry[]>([]);
   const { preference, setTheme } = useTheme();
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
+
     void getAppInfo()
       .then(setAppInfo)
-      .catch(() => {
-        setAppInfo(null);
-      });
-  }, []);
+      .catch(() => setAppInfo(null));
+
+    void getDashboardSummary()
+      .then(setSummary)
+      .catch(() => setSummary(EMPTY_SUMMARY));
+
+    void listActivityLogs(25)
+      .then(setActivities)
+      .catch(() => setActivities([]));
+
+    void getSetting("theme")
+      .then((saved) => {
+        if (saved === "light" || saved === "dark" || saved === "system") {
+          setTheme(saved);
+        }
+      })
+      .catch(() => undefined);
+  }, [setTheme]);
+
+  function handleThemeChange(next: ThemePreference) {
+    setTheme(next);
+    if (isTauriRuntime()) {
+      void setSetting("theme", next).catch(() => undefined);
+    }
+  }
 
   const currentItem = NAV_ITEMS.find((item) => item.id === activeRoute) ?? NAV_ITEMS[0]!;
 
@@ -61,7 +87,7 @@ export default function App() {
       case "about":
         return <AboutView appInfo={appInfo} />;
       case "settings":
-        return <SettingsView theme={preference} onThemeChange={setTheme} />;
+        return <SettingsView theme={preference} onThemeChange={handleThemeChange} />;
       default:
         return (
           <PlannedFeatureView
@@ -79,7 +105,7 @@ export default function App() {
       onSelectRoute={setActiveRoute}
       title={currentItem.label}
       subtitle="Move your cloud. Your way."
-      topBarRight={<ThemeToggle preference={preference} onChange={setTheme} />}
+      topBarRight={<ThemeToggle preference={preference} onChange={handleThemeChange} />}
     >
       {renderRoute()}
     </AppShell>
