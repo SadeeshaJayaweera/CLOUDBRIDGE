@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tempfile::TempDir;
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+use tokio::sync::watch;
 use tokio::time::timeout;
 
 use crate::error::{AppError, AppResult};
@@ -194,6 +196,81 @@ impl RcloneProcessManager {
         }
         self.run_raw(bin, Some(config.path()), subcommand, args, timeout_duration)
             .await
+    }
+
+    /// Streams stdout/stderr lines for long-running transfers (`copy`, `sync`, `check`)
+    /// and terminates the child process cleanly if `cancel_rx` fires.
+    pub async fn run_streaming_with_config<F>(
+        &self,
+        config: &EphemeralConfigFile,
+        subcommand: RcloneSubcommand,
+        args: &[String],
+        mut cancel_rx: watch::Receiver<bool>,
+        mut on_line: F,
+    ) -> AppResult<()>
+    where
+        F: FnMut(&str) + Send,
+    {
+        let bin = self.binary_path.as_ref().ok_or_else(|| {
+            AppError::Rclone("Rclone sidecar binary is not available".to_string())
+        })?;
+        for arg in args {
+            Self::validate_arg(arg)?;
+        }
+
+        let mut cmd = Command::new(bin);
+        cmd.arg(subcommand.as_str())
+            .arg("--config")
+            .arg(config.path())
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| AppError::Rclone(format!("Failed to spawn rclone: {e}")))?;
+
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| AppError::Rclone("Missing stderr pipe".to_string()))?;
+        let mut reader = BufReader::new(stderr).lines();
+
+        loop {
+            tokio::select! {
+                _ = cancel_rx.changed() => {
+                    if *cancel_rx.borrow() {
+                        let _ = child.kill().await;
+                        return Err(AppError::Rclone("Transfer cancelled by user".to_string()));
+                    }
+                }
+                line_res = reader.next_line() => {
+                    match line_res {
+                        Ok(Some(line)) => on_line(&line),
+                        Ok(None) => break,
+                        Err(e) => {
+                            let _ = child.kill().await;
+                            return Err(AppError::Rclone(format!("Error reading rclone output: {e}")));
+                        }
+                    }
+                }
+            }
+        }
+
+        let status = child
+            .wait()
+            .await
+            .map_err(|e| AppError::Rclone(format!("Failed waiting for rclone exit: {e}")))?;
+
+        if !status.success() {
+            return Err(AppError::Rclone(format!(
+                "Rclone transfer exited with status {status}"
+            )));
+        }
+
+        Ok(())
     }
 
     async fn run_raw(
