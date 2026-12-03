@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::State;
 
@@ -49,7 +51,7 @@ pub fn set_setting(db: State<'_, DatabaseManager>, key: String, value: String) -
 
 #[tauri::command]
 pub async fn check_rclone_status(
-    rclone: State<'_, RcloneProcessManager>,
+    rclone: State<'_, Arc<RcloneProcessManager>>,
 ) -> AppResult<RcloneStatus> {
     rclone.verify_version().await
 }

@@ -5,11 +5,18 @@ pub mod providers;
 pub mod rclone;
 pub mod security;
 
+use std::sync::Arc;
+
 use tauri::Manager;
 use tracing_subscriber::{fmt, EnvFilter};
 
 use crate::db::DatabaseManager;
+use crate::providers::gdrive::GoogleDriveProvider;
+use crate::providers::mega::MegaProvider;
+use crate::providers::onedrive::OneDriveProvider;
+use crate::providers::ProviderRegistry;
 use crate::rclone::RcloneProcessManager;
+use crate::security::CredentialManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -28,8 +35,16 @@ pub fn run() {
                 "CloudBridge local database initialized",
                 "info",
             );
+            let rclone = Arc::new(RcloneProcessManager::discover());
+            let mut registry = ProviderRegistry::new();
+            registry.register(Arc::new(OneDriveProvider::new(Arc::clone(&rclone))));
+            registry.register(Arc::new(GoogleDriveProvider::new(Arc::clone(&rclone))));
+            registry.register(Arc::new(MegaProvider::new(Arc::clone(&rclone))));
+
             app.manage(db);
-            app.manage(RcloneProcessManager::discover());
+            app.manage(rclone);
+            app.manage(registry);
+            app.manage(CredentialManager::os_default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
