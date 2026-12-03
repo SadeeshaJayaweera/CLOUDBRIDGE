@@ -213,6 +213,27 @@ export async function resumeTransfer(transferId: string): Promise<TransferRecord
   return invokeCommand<TransferRecord>("resume_transfer", { transferId });
 }
 
+export interface VerificationReport {
+  transferId: string;
+  mode: "checksum_and_size" | "size_only";
+  passed: boolean;
+  summary: string;
+  details: string | null;
+}
+
+export interface MigrationReport {
+  transfer: TransferRecord;
+  markdown: string;
+}
+
 export async function cancelTransfer(transferId: string): Promise<void> {
   return invokeCommand<void>("cancel_transfer", { transferId });
+}
+
+export async function verifyTransferIntegrity(transferId: string): Promise<VerificationReport> {
+  return invokeCommand<VerificationReport>("verify_transfer_integrity", { transferId });
+}
+
+export async function exportMigrationReport(transferId: string): Promise<MigrationReport> {
+  return invokeCommand<MigrationReport>("export_migration_report", { transferId });
 }

@@ -1,5 +1,6 @@
 pub mod executor;
 pub mod queue;
+pub mod report;
 pub mod verifier;
 
 use std::collections::HashSet;

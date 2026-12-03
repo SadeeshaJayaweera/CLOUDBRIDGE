@@ -1,9 +1,15 @@
-import { ArrowLeftRight, Pause, Play, RefreshCw, XCircle } from "lucide-react";
+import { useState } from "react";
+import { ArrowLeftRight, FileText, Pause, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import type { TransferRecord } from "@/lib/tauri";
+import {
+  exportMigrationReport,
+  verifyTransferIntegrity,
+  type TransferRecord,
+  type VerificationReport,
+} from "@/lib/tauri";
 import { formatBytes } from "@/lib/utils";
 
 interface ActiveTransfersViewProps {
@@ -21,6 +27,19 @@ export function ActiveTransfersView({
   onResume,
   onCancel,
 }: ActiveTransfersViewProps) {
+  const [verification, setVerification] = useState<VerificationReport | null>(null);
+  const [reportMarkdown, setReportMarkdown] = useState<string | null>(null);
+
+  async function handleVerify(id: string) {
+    const res = await verifyTransferIntegrity(id);
+    setVerification(res);
+  }
+
+  async function handleExport(id: string) {
+    const rep = await exportMigrationReport(id);
+    setReportMarkdown(rep.markdown);
+  }
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
@@ -107,12 +126,45 @@ export function ActiveTransfersView({
                         Cancel
                       </Button>
                     ) : null}
+                    {job.status === "completed" || job.status === "partial" ? (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleVerify(job.id)}
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Verify
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleExport(job.id)}
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          Export Report
+                        </Button>
+                      </>
+                    ) : null}
                   </div>
                 </li>
               );
             })}
           </ul>
         )}
+        {verification ? (
+          <div className="mt-4 rounded-lg border border-[var(--border-subtle)] p-3 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              Verification ({verification.mode}): {verification.passed ? "PASSED" : "FAILED"}
+            </p>
+            <p className="text-[var(--text-muted)]">{verification.summary}</p>
+          </div>
+        ) : null}
+        {reportMarkdown ? (
+          <pre className="mt-4 max-h-56 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3 text-xs">
+            {reportMarkdown}
+          </pre>
+        ) : null}
       </CardContent>
     </Card>
   );
