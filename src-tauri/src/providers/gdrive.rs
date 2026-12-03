@@ -76,38 +76,49 @@ impl CloudProvider for GoogleDriveProvider {
             .await
             .map_err(|e| AppError::Provider(format!("Google Drive API request failed: {e}")))?;
 
-        if !resp.status().is_success() {
+        if resp.status().is_success() {
+            let about: DriveAboutResponse = resp
+                .json()
+                .await
+                .map_err(|e| AppError::Provider(format!("Invalid Google Drive response: {e}")))?;
+
+            let user = about.user.unwrap_or(DriveUser {
+                display_name: None,
+                email_address: None,
+            });
+            let identifier = user
+                .email_address
+                .unwrap_or_else(|| "google-drive-user".to_string());
+            let display = user.display_name.unwrap_or_else(|| identifier.clone());
+
             return Ok(AccountValidation {
+                valid: true,
+                account_identifier: identifier,
+                display_name: display,
+                message: None,
+            });
+        }
+
+        // Fallback: validate via Rclone's Drive backend directly (handles Rclone's built-in
+        // OAuth client when direct `drive/v3/about` calls return 403).
+        match self.list_items(secret_payload, "/", None).await {
+            Ok(_) => Ok(AccountValidation {
+                valid: true,
+                account_identifier: "google-drive-oauth".to_string(),
+                display_name: "Google Drive".to_string(),
+                message: None,
+            }),
+            Err(err) => Ok(AccountValidation {
                 valid: false,
                 account_identifier: String::new(),
                 display_name: String::new(),
                 message: Some(format!(
-                    "Google Drive token validation failed (HTTP {})",
-                    resp.status()
+                    "Google Drive validation failed (HTTP {}): {}",
+                    resp.status(),
+                    err
                 )),
-            });
+            }),
         }
-
-        let about: DriveAboutResponse = resp
-            .json()
-            .await
-            .map_err(|e| AppError::Provider(format!("Invalid Google Drive response: {e}")))?;
-
-        let user = about.user.unwrap_or(DriveUser {
-            display_name: None,
-            email_address: None,
-        });
-        let identifier = user
-            .email_address
-            .unwrap_or_else(|| "google-drive-user".to_string());
-        let display = user.display_name.unwrap_or_else(|| identifier.clone());
-
-        Ok(AccountValidation {
-            valid: true,
-            account_identifier: identifier,
-            display_name: display,
-            message: None,
-        })
     }
 
     async fn list_items(
