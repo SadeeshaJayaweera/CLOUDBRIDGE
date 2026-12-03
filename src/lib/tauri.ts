@@ -106,6 +106,41 @@ export async function validateAccount(accountId: string): Promise<AccountRecord>
   return invokeCommand<AccountRecord>("validate_account", { accountId });
 }
 
+export interface CloudItem {
+  id: string;
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  modifiedAt: string | null;
+  mimeType: string | null;
+  hash: string | null;
+}
+
+export interface ListPage {
+  items: CloudItem[];
+  nextCursor: string | null;
+}
+
 export async function disconnectAccount(accountId: string): Promise<void> {
   return invokeCommand<void>("disconnect_account", { accountId });
+}
+
+export async function browseCloudFolder(
+  accountId: string,
+  folderPath: string,
+  cursor?: string
+): Promise<ListPage> {
+  return invokeCommand<ListPage>("browse_cloud_folder", {
+    accountId,
+    folderPath,
+    cursor: cursor ?? null,
+  });
+}
+
+export async function createCloudFolder(
+  accountId: string,
+  folderPath: string
+): Promise<CloudItem> {
+  return invokeCommand<CloudItem>("create_cloud_folder", { accountId, folderPath });
 }

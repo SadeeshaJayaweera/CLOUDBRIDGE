@@ -12,6 +12,7 @@ use tauri::Manager;
 use tracing_subscriber::{fmt, EnvFilter};
 
 use crate::core::account_manager::AccountManager;
+use crate::core::cloud_explorer::CloudExplorer;
 use crate::db::DatabaseManager;
 use crate::providers::gdrive::GoogleDriveProvider;
 use crate::providers::mega::MegaProvider;
@@ -52,12 +53,18 @@ pub fn run() {
                 Arc::clone(&registry),
                 Arc::clone(&rclone),
             );
+            let cloud_explorer = CloudExplorer::new(
+                Arc::clone(&db),
+                Arc::clone(&credentials),
+                Arc::clone(&registry),
+            );
 
             app.manage(db);
             app.manage(rclone);
             app.manage(registry);
             app.manage(credentials);
             app.manage(account_manager);
+            app.manage(cloud_explorer);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -72,6 +79,8 @@ pub fn run() {
             commands::connect_mega_account,
             commands::validate_account,
             commands::disconnect_account,
+            commands::browse_cloud_folder,
+            commands::create_cloud_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CloudBridge Tauri application");

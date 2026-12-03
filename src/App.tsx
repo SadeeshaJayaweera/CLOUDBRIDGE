@@ -3,6 +3,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { ConnectedAccountsView } from "@/features/accounts/ConnectedAccountsView";
 import { DashboardView } from "@/features/dashboard/DashboardView";
+import { CloudExplorerView } from "@/features/explorer/CloudExplorerView";
 import { ActivityHistoryView } from "@/features/history/ActivityHistoryView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutView } from "@/features/system/AboutView";
@@ -129,6 +130,8 @@ export default function App() {
             }}
           />
         );
+      case "explorer":
+        return <CloudExplorerView accounts={accounts} />;
       case "history":
         return <ActivityHistoryView activities={activities} />;
       case "security":
