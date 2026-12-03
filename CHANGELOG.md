@@ -24,3 +24,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PR 18–22:** `MigrationExecutor`, persistent `TransferQueue` with configurable concurrency, live progress parsing, pause/resume/cancel, startup recovery, and `ActiveTransfersView`.
 - **PR 23–24:** Post-transfer integrity verification (`rclone check --one-way` with `--size-only` fallback) and exportable Markdown/JSON migration reports.
 - **PR 25–28:** `SyncManager`, `ChangeDetector`, `SyncScheduler`, `ConflictResolver` with MEGA bidirectional-sync guard, deletion protection, `SyncManagerView`, and `ConflictsView`.
+- **PR 29–30:** Security & reliability integration tests (`reliability_and_security.rs`), `ARCHITECTURE.md`, `PROVIDERS.md`, `SYNC_ENGINE.md`, `THIRD_PARTY_LICENSES.md`, and GitHub Actions CI/Release workflows.
