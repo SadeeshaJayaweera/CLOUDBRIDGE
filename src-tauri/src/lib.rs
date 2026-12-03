@@ -6,6 +6,7 @@ pub mod migration;
 pub mod providers;
 pub mod rclone;
 pub mod security;
+pub mod sync;
 
 use std::sync::Arc;
 
