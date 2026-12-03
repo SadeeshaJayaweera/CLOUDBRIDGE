@@ -15,6 +15,8 @@ use crate::rclone::RcloneProcessManager;
 pub struct MegaCredentialBundle {
     pub email: String,
     pub obscured_password: String,
+    #[serde(default)]
+    pub two_factor_code: Option<String>,
 }
 
 pub struct MegaProvider {
@@ -108,8 +110,15 @@ impl CloudProvider for MegaProvider {
             ));
         }
 
+        let two_fa_line = bundle
+            .two_factor_code
+            .as_deref()
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| format!("2fa = {}\n", c.trim()))
+            .unwrap_or_default();
+
         Ok(format!(
-            "[{remote_name}]\ntype = mega\nuser = {}\npass = {}\n",
+            "[{remote_name}]\ntype = mega\nuser = {}\npass = {}\n{two_fa_line}",
             bundle.email.trim(),
             bundle.obscured_password.trim()
         ))
@@ -131,6 +140,7 @@ mod tests {
         let payload = serde_json::to_string(&MegaCredentialBundle {
             email: "user@example.com".to_string(),
             obscured_password: "obscured-value".to_string(),
+            two_factor_code: None,
         })
         .unwrap();
 

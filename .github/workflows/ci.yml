@@ -33,8 +33,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Prepare frontend dist for Tauri build
-        run: mkdir -p dist && echo "<!doctype html><html><body></body></html>" > dist/index.html
+      - name: Prepare frontend dist and sidecar placeholder for Tauri check
+        shell: bash
+        run: |
+          mkdir -p dist src-tauri/binaries
+          echo "<!doctype html><html><body></body></html>" > dist/index.html
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            touch src-tauri/binaries/rclone-x86_64-pc-windows-msvc.exe
+          else
+            bash scripts/fetch-rclone.sh
+          fi
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secret pattern check
+        run: |
+          ! grep -rnE "(client_secret|refresh_token|access_token)\s*=\s*\"[A-Za-z0-9._-]{16,}\"" src/ src-tauri/src/

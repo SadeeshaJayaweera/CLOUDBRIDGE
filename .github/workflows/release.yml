@@ -31,6 +31,10 @@ jobs:
       - name: Fetch verified Rclone sidecar (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/fetch-rclone.sh
+      - name: Fetch verified Rclone sidecar (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/fetch-rclone.ps1
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
