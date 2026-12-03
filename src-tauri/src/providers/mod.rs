@@ -1,3 +1,7 @@
+pub mod oauth;
+pub mod onedrive;
+pub mod rclone_ops;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
