@@ -27,5 +27,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+zeroize = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
