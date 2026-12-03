@@ -172,8 +172,47 @@ export async function createCloudFolder(
   return invokeCommand<CloudItem>("create_cloud_folder", { accountId, folderPath });
 }
 
+export interface TransferRecord {
+  id: string;
+  sourceAccountId: string;
+  destinationAccountId: string;
+  sourcePath: string;
+  destinationPath: string;
+  conflictPolicy: MigrationConflictPolicy;
+  status: "queued" | "running" | "paused" | "completed" | "partial" | "failed" | "cancelled";
+  totalFiles: number;
+  completedFiles: number;
+  failedFiles: number;
+  totalBytes: number;
+  transferredBytes: number;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
 export async function planMigration(
   request: MigrationPlanRequest
 ): Promise<MigrationPlanPreview> {
   return invokeCommand<MigrationPlanPreview>("plan_migration", { request });
+}
+
+export async function startMigration(request: MigrationPlanRequest): Promise<TransferRecord> {
+  return invokeCommand<TransferRecord>("start_migration", { request });
+}
+
+export async function listTransfers(): Promise<TransferRecord[]> {
+  return invokeCommand<TransferRecord[]>("list_transfers");
+}
+
+export async function pauseTransfer(transferId: string): Promise<void> {
+  return invokeCommand<void>("pause_transfer", { transferId });
+}
+
+export async function resumeTransfer(transferId: string): Promise<TransferRecord> {
+  return invokeCommand<TransferRecord>("resume_transfer", { transferId });
+}
+
+export async function cancelTransfer(transferId: string): Promise<void> {
+  return invokeCommand<void>("cancel_transfer", { transferId });
 }

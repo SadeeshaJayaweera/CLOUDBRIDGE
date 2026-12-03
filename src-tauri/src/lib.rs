@@ -15,6 +15,8 @@ use tracing_subscriber::{fmt, EnvFilter};
 use crate::core::account_manager::AccountManager;
 use crate::core::cloud_explorer::CloudExplorer;
 use crate::db::DatabaseManager;
+use crate::migration::executor::MigrationExecutor;
+use crate::migration::queue::TransferQueue;
 use crate::migration::MigrationPlanner;
 use crate::providers::gdrive::GoogleDriveProvider;
 use crate::providers::mega::MegaProvider;
@@ -65,6 +67,14 @@ pub fn run() {
                 Arc::clone(&credentials),
                 Arc::clone(&registry),
             );
+            let migration_executor = Arc::new(MigrationExecutor::new(
+                Arc::clone(&db),
+                Arc::clone(&credentials),
+                Arc::clone(&registry),
+                Arc::clone(&rclone),
+            ));
+            let transfer_queue = TransferQueue::new(Arc::clone(&db), migration_executor, 2);
+            let _ = transfer_queue.recover_on_startup();
 
             app.manage(db);
             app.manage(rclone);
@@ -73,6 +83,7 @@ pub fn run() {
             app.manage(account_manager);
             app.manage(cloud_explorer);
             app.manage(migration_planner);
+            app.manage(transfer_queue);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -90,6 +101,12 @@ pub fn run() {
             commands::browse_cloud_folder,
             commands::create_cloud_folder,
             commands::plan_migration,
+            commands::start_migration,
+            commands::list_transfers,
+            commands::list_transfer_items,
+            commands::pause_transfer,
+            commands::resume_transfer,
+            commands::cancel_transfer,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CloudBridge Tauri application");

@@ -10,8 +10,10 @@ import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutView } from "@/features/system/AboutView";
 import { PlannedFeatureView } from "@/features/system/PlannedFeatureView";
 import { SecurityPrivacyView } from "@/features/system/SecurityPrivacyView";
+import { ActiveTransfersView } from "@/features/transfers/ActiveTransfersView";
 import { useTheme, type ThemePreference } from "@/hooks/useTheme";
 import {
+  cancelTransfer,
   connectMegaAccount,
   disconnectAccount,
   getAppInfo,
@@ -21,6 +23,9 @@ import {
   listAccounts,
   listActivityLogs,
   listProviderCapabilities,
+  listTransfers,
+  pauseTransfer,
+  resumeTransfer,
   setSetting,
   validateAccount,
   type AccountRecord,
@@ -28,6 +33,7 @@ import {
   type AppInfo,
   type DashboardSummary,
   type ProviderCapabilities,
+  type TransferRecord,
 } from "@/lib/tauri";
 import { NAV_ITEMS, type AppRoute } from "@/types/navigation";
 
@@ -47,18 +53,21 @@ export default function App() {
   const [activities, setActivities] = useState<ActivityLogEntry[]>([]);
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [capabilities, setCapabilities] = useState<ProviderCapabilities[]>([]);
+  const [transfers, setTransfers] = useState<TransferRecord[]>([]);
   const { preference, setTheme } = useTheme();
 
   async function refreshAccountData() {
     if (!isTauriRuntime()) return;
-    const [nextSummary, nextActivities, nextAccounts] = await Promise.all([
+    const [nextSummary, nextActivities, nextAccounts, nextTransfers] = await Promise.all([
       getDashboardSummary(),
       listActivityLogs(25),
       listAccounts(),
+      listTransfers(),
     ]);
     setSummary(nextSummary);
     setActivities(nextActivities);
     setAccounts(nextAccounts);
+    setTransfers(nextTransfers);
   }
 
   useEffect(() => {
@@ -83,6 +92,10 @@ export default function App() {
     void listProviderCapabilities()
       .then(setCapabilities)
       .catch(() => setCapabilities([]));
+
+    void listTransfers()
+      .then(setTransfers)
+      .catch(() => setTransfers([]));
 
     void getSetting("theme")
       .then((saved) => {
@@ -134,7 +147,34 @@ export default function App() {
       case "explorer":
         return <CloudExplorerView accounts={accounts} />;
       case "migrate":
-        return <MigrationWizardView accounts={accounts} />;
+        return (
+          <MigrationWizardView
+            accounts={accounts}
+            onMigrationStarted={async () => {
+              await refreshAccountData();
+              setActiveRoute("transfers");
+            }}
+          />
+        );
+      case "transfers":
+        return (
+          <ActiveTransfersView
+            transfers={transfers}
+            onRefresh={refreshAccountData}
+            onPause={async (id) => {
+              await pauseTransfer(id);
+              await refreshAccountData();
+            }}
+            onResume={async (id) => {
+              await resumeTransfer(id);
+              await refreshAccountData();
+            }}
+            onCancel={async (id) => {
+              await cancelTransfer(id);
+              await refreshAccountData();
+            }}
+          />
+        );
       case "history":
         return <ActivityHistoryView activities={activities} />;
       case "security":
