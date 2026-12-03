@@ -1,0 +1,124 @@
+import { useState } from "react";
+import { ChevronRight, File, Folder, FolderOpen, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { browseCloudFolder, type AccountRecord, type CloudItem } from "@/lib/tauri";
+import { formatBytes } from "@/lib/utils";
+
+interface CloudExplorerViewProps {
+  accounts: AccountRecord[];
+}
+
+export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(accounts[0]?.id ?? "");
+  const [currentPath, setCurrentPath] = useState("/");
+  const [items, setItems] = useState<CloudItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function loadFolder(accountId: string, path: string) {
+    if (!accountId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await browseCloudFolder(accountId, path);
+      setItems(page.items);
+      setCurrentPath(path);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to list cloud folder");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (accounts.length === 0) {
+    return (
+      <Card>
+        <CardContent className="pt-6">
+          <EmptyState
+            icon={FolderOpen}
+            title="No connected cloud accounts"
+            description="Connect a cloud account in Cloud Accounts before browsing remote files and folders."
+          />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-4">
+        <div>
+          <CardTitle>Cloud Explorer</CardTitle>
+          <CardDescription>Path: {currentPath}</CardDescription>
+        </div>
+        <div className="flex items-center gap-2">
+          <select
+            aria-label="Select cloud account"
+            value={selectedAccountId}
+            onChange={(e) => {
+              setSelectedAccountId(e.target.value);
+              void loadFolder(e.target.value, "/");
+            }}
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-1.5 text-sm"
+          >
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.displayName} ({a.provider})
+              </option>
+            ))}
+          </select>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={loading || !selectedAccountId}
+            onClick={() => void loadFolder(selectedAccountId, currentPath)}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            {loading ? "Loading..." : "Refresh"}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {error ? <p className="mb-3 text-xs text-red-500">{error}</p> : null}
+        {items.length === 0 ? (
+          <EmptyState
+            icon={FolderOpen}
+            title="Folder not loaded or empty"
+            description="Click Refresh to fetch remote items from the selected cloud provider."
+          />
+        ) : (
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {items.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-center justify-between gap-4 py-2.5 text-sm"
+              >
+                <button
+                  type="button"
+                  disabled={!item.isDir}
+                  onClick={() => item.isDir && void loadFolder(selectedAccountId, item.path)}
+                  className="flex min-w-0 items-center gap-2.5 text-left disabled:cursor-default cursor-pointer"
+                >
+                  {item.isDir ? (
+                    <Folder className="h-4 w-4 text-[var(--accent-primary)] shrink-0" />
+                  ) : (
+                    <File className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+                  )}
+                  <span className="truncate font-medium text-[var(--text-primary)]">
+                    {item.name}
+                  </span>
+                  {item.isDir ? <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" /> : null}
+                </button>
+                <span className="text-xs text-[var(--text-muted)]">
+                  {item.isDir ? "Folder" : formatBytes(item.size)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

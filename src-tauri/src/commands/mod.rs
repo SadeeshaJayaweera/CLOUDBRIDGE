@@ -4,9 +4,10 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::core::account_manager::AccountManager;
+use crate::core::cloud_explorer::CloudExplorer;
 use crate::db::{AccountRecord, ActivityLogEntry, DashboardSummary, DatabaseManager};
 use crate::error::AppResult;
-use crate::providers::{ProviderCapabilities, ProviderRegistry};
+use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
 
 #[derive(Debug, Serialize)]
@@ -97,6 +98,27 @@ pub fn disconnect_account(
     account_id: String,
 ) -> AppResult<()> {
     accounts.disconnect_account(&account_id)
+}
+
+#[tauri::command]
+pub async fn browse_cloud_folder(
+    explorer: State<'_, CloudExplorer>,
+    account_id: String,
+    folder_path: String,
+    cursor: Option<String>,
+) -> AppResult<ListPage> {
+    explorer
+        .browse_folder(&account_id, &folder_path, cursor.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub async fn create_cloud_folder(
+    explorer: State<'_, CloudExplorer>,
+    account_id: String,
+    folder_path: String,
+) -> AppResult<CloudItem> {
+    explorer.create_folder(&account_id, &folder_path).await
 }
 
 #[cfg(test)]
