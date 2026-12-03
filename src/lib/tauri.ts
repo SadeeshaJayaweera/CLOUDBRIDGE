@@ -36,3 +36,19 @@ export async function invokeCommand<T>(command: string, args?: Record<string, un
 export async function getAppInfo(): Promise<AppInfo> {
   return invokeCommand<AppInfo>("get_app_info");
 }
+
+export async function getDashboardSummary(): Promise<DashboardSummary> {
+  return invokeCommand<DashboardSummary>("get_dashboard_summary");
+}
+
+export async function listActivityLogs(limit = 25): Promise<ActivityLogEntry[]> {
+  return invokeCommand<ActivityLogEntry[]>("list_activity_logs", { limit });
+}
+
+export async function getSetting(key: string): Promise<string | null> {
+  return invokeCommand<string | null>("get_setting", { key });
+}
+
+export async function setSetting(key: string, value: string): Promise<void> {
+  return invokeCommand<void>("set_setting", { key, value });
+}

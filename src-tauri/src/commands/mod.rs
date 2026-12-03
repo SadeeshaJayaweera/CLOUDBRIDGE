@@ -1,5 +1,7 @@
 use serde::Serialize;
+use tauri::State;
 
+use crate::db::{ActivityLogEntry, DashboardSummary, DatabaseManager};
 use crate::error::AppResult;
 
 #[derive(Debug, Serialize)]
@@ -19,6 +21,29 @@ pub fn get_app_info() -> AppResult<AppInfo> {
         tagline: "Move your cloud. Your way.",
         platform: std::env::consts::OS,
     })
+}
+
+#[tauri::command]
+pub fn get_dashboard_summary(db: State<'_, DatabaseManager>) -> AppResult<DashboardSummary> {
+    db.get_dashboard_summary()
+}
+
+#[tauri::command]
+pub fn list_activity_logs(
+    db: State<'_, DatabaseManager>,
+    limit: Option<i64>,
+) -> AppResult<Vec<ActivityLogEntry>> {
+    db.list_activity_logs(limit.unwrap_or(25))
+}
+
+#[tauri::command]
+pub fn get_setting(db: State<'_, DatabaseManager>, key: String) -> AppResult<Option<String>> {
+    db.get_setting(&key)
+}
+
+#[tauri::command]
+pub fn set_setting(db: State<'_, DatabaseManager>, key: String, value: String) -> AppResult<()> {
+    db.set_setting(&key, &value)
 }
 
 #[cfg(test)]

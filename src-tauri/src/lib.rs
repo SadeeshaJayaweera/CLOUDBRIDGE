@@ -1,7 +1,11 @@
 pub mod commands;
+pub mod db;
 pub mod error;
 
+use tauri::Manager;
 use tracing_subscriber::{fmt, EnvFilter};
+
+use crate::db::DatabaseManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -9,7 +13,27 @@ pub fn run() {
     let _ = fmt().with_env_filter(filter).try_init();
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![commands::get_app_info])
+        .setup(|app| {
+            let app_data_dir = app.path().app_data_dir()?;
+            let db_path = app_data_dir.join("cloudbridge.db");
+            let db = DatabaseManager::open(&db_path)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            let _ = db.record_activity(
+                "system",
+                "startup",
+                "CloudBridge local database initialized",
+                "info",
+            );
+            app.manage(db);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_app_info,
+            commands::get_dashboard_summary,
+            commands::list_activity_logs,
+            commands::get_setting,
+            commands::set_setting,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running CloudBridge Tauri application");
 }
