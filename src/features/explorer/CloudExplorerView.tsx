@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowUp, ChevronRight, File, Folder, FolderOpen, FolderPlus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,7 +24,7 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadFolder(accountId: string, path: string) {
+  const loadFolder = useCallback(async (accountId: string, path: string) => {
     if (!accountId) return;
     setLoading(true);
     setError(null);
@@ -37,7 +37,23 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (accounts.length === 0) {
+      setSelectedAccountId("");
+      setItems([]);
+      return;
+    }
+    if (!accounts.some((account) => account.id === selectedAccountId)) {
+      setSelectedAccountId(accounts[0]?.id ?? "");
+    }
+  }, [accounts, selectedAccountId]);
+
+  useEffect(() => {
+    if (!selectedAccountId) return;
+    void loadFolder(selectedAccountId, "/");
+  }, [selectedAccountId, loadFolder]);
 
   async function handleCreateFolder(event: React.FormEvent) {
     event.preventDefault();
@@ -115,7 +131,6 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
             value={selectedAccountId}
             onChange={(e) => {
               setSelectedAccountId(e.target.value);
-              void loadFolder(e.target.value, "/");
             }}
             className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-1.5 text-sm"
           >
@@ -162,11 +177,17 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
 
         {error ? <p className="text-xs text-red-500">{error}</p> : null}
 
-        {items.length === 0 ? (
+        {loading && items.length === 0 ? (
+          <EmptyState
+            icon={RefreshCw}
+            title="Loading remote folder..."
+            description="Fetching files and folders from the selected cloud provider."
+          />
+        ) : items.length === 0 ? (
           <EmptyState
             icon={FolderOpen}
-            title="Folder not loaded or empty"
-            description="Click Refresh to fetch remote items from the selected cloud provider."
+            title="This folder is empty"
+            description="No files or subfolders were found in this directory."
           />
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
