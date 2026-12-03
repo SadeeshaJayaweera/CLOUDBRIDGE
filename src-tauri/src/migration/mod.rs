@@ -1,4 +1,5 @@
 pub mod executor;
+pub mod queue;
 
 use std::collections::HashSet;
 use std::sync::Arc;
