@@ -11,6 +11,7 @@ use crate::db::{
 };
 use crate::error::AppResult;
 use crate::migration::queue::TransferQueue;
+use crate::migration::verifier::{verify_transfer_integrity as run_verify, VerificationReport};
 use crate::migration::{MigrationPlanPreview, MigrationPlanRequest, MigrationPlanner};
 use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
@@ -173,6 +174,17 @@ pub fn resume_transfer(
 #[tauri::command]
 pub fn cancel_transfer(queue: State<'_, TransferQueue>, transfer_id: String) -> AppResult<()> {
     queue.cancel_transfer(&transfer_id)
+}
+
+#[tauri::command]
+pub async fn verify_transfer_integrity(
+    db: State<'_, Arc<DatabaseManager>>,
+    credentials: State<'_, Arc<crate::security::CredentialManager>>,
+    registry: State<'_, Arc<ProviderRegistry>>,
+    rclone: State<'_, Arc<RcloneProcessManager>>,
+    transfer_id: String,
+) -> AppResult<VerificationReport> {
+    run_verify(&db, &credentials, &registry, &rclone, &transfer_id).await
 }
 
 #[cfg(test)]
