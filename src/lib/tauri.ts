@@ -90,6 +90,31 @@ export async function checkRcloneStatus(): Promise<RcloneStatus> {
   return invokeCommand<RcloneStatus>("check_rclone_status");
 }
 
+export interface AccountDiagnostics {
+  accountId: string;
+  displayName: string;
+  provider: string;
+  accountIdentifier: string;
+  status: string;
+  rcloneRemoteValid: boolean;
+  tokenPresent: boolean;
+  oauthClientIdConfigured: boolean;
+  rootListingOk: boolean;
+  rootListingItemCount: number | null;
+  rootListingError: string | null;
+}
+
+export interface DiagnosticsSnapshot {
+  rclone: RcloneStatus;
+  configMode: string;
+  accounts: AccountDiagnostics[];
+  recentLogs: ActivityLogEntry[];
+}
+
+export async function getDiagnostics(): Promise<DiagnosticsSnapshot> {
+  return invokeCommand<DiagnosticsSnapshot>("get_diagnostics");
+}
+
 export async function listProviderCapabilities(): Promise<ProviderCapabilities[]> {
   return invokeCommand<ProviderCapabilities[]>("list_provider_capabilities");
 }

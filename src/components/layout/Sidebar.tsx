@@ -11,6 +11,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  Stethoscope,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ const ROUTE_ICONS: Record<AppRoute, LucideIcon> = {
   conflicts: AlertTriangle,
   history: History,
   settings: Settings,
+  diagnostics: Stethoscope,
   security: ShieldCheck,
   about: Info,
 };

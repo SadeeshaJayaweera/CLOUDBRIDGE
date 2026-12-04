@@ -4,6 +4,7 @@ import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { ConnectedAccountsView } from "@/features/accounts/ConnectedAccountsView";
 import { DashboardView } from "@/features/dashboard/DashboardView";
 import { CloudExplorerView } from "@/features/explorer/CloudExplorerView";
+import { DiagnosticsView } from "@/features/diagnostics/DiagnosticsView";
 import { ActivityHistoryView } from "@/features/history/ActivityHistoryView";
 import { MigrationWizardView } from "@/features/migration/MigrationWizardView";
 import { SettingsView } from "@/features/settings/SettingsView";
@@ -242,6 +243,8 @@ export default function App() {
         return <AboutView appInfo={appInfo} />;
       case "settings":
         return <SettingsView theme={preference} onThemeChange={handleThemeChange} />;
+      case "diagnostics":
+        return <DiagnosticsView />;
       default:
         return (
           <PlannedFeatureView

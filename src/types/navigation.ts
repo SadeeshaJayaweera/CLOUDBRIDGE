@@ -8,6 +8,7 @@ export type AppRoute =
   | "conflicts"
   | "history"
   | "settings"
+  | "diagnostics"
   | "security"
   | "about";
 
@@ -28,6 +29,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "conflicts", label: "Conflicts", group: "operations", milestone: 4 },
   { id: "history", label: "Activity History", group: "operations", milestone: 1 },
   { id: "settings", label: "Settings", group: "system", milestone: 1 },
+  { id: "diagnostics", label: "Diagnostics", group: "system", milestone: 4 },
   { id: "security", label: "Security & Privacy", group: "system", milestone: 1 },
   { id: "about", label: "About CloudBridge", group: "system", milestone: 1 },
 ];
