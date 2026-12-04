@@ -161,9 +161,17 @@ impl CloudProvider for GoogleDriveProvider {
         } else {
             format!("client_id = {}\n", bundle.client_id.trim())
         };
+        // WHY: Google Desktop OAuth clients require client_secret in rclone.conf for token refresh.
+        let client_secret_line = bundle
+            .client_secret
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("client_secret = {s}\n"))
+            .unwrap_or_default();
 
         Ok(format!(
-            "[{remote_name}]\ntype = drive\n{client_id_line}token = {rclone_token}\nscope = drive\n"
+            "[{remote_name}]\ntype = drive\n{client_id_line}{client_secret_line}token = {rclone_token}\nscope = drive\n"
         ))
     }
 }
