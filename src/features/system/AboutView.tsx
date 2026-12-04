@@ -1,3 +1,4 @@
+import cloudBridgeLogo from "@/assets/cloudbridge-logo.png";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AppInfo } from "@/lib/tauri";
@@ -12,9 +13,16 @@ export function AboutView({ appInfo }: AboutViewProps) {
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-base">CloudBridge</CardTitle>
-              <CardDescription>Move your cloud. Your way.</CardDescription>
+            <div className="flex items-center gap-3">
+              <img
+                src={cloudBridgeLogo}
+                alt="CloudBridge logo"
+                className="h-11 w-11 shrink-0 rounded-xl shadow-sm"
+              />
+              <div>
+                <CardTitle className="text-base">CloudBridge</CardTitle>
+                <CardDescription>Move your cloud. Your way.</CardDescription>
+              </div>
             </div>
             <Badge variant="accent">v{appInfo?.version ?? "0.1.0"}</Badge>
           </div>

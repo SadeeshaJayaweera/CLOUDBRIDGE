@@ -102,7 +102,8 @@ impl MigrationPlanner {
             .get(ProviderKind::parse(&dst_acct.provider)?)?;
 
         // WHY: Refresh custom-client OAuth tokens before running Rclone migration planning.
-        let src_secret = load_fresh_secret(&self.db, &self.credentials, &req.source_account_id).await?;
+        let src_secret =
+            load_fresh_secret(&self.db, &self.credentials, &req.source_account_id).await?;
         let dst_secret =
             load_fresh_secret(&self.db, &self.credentials, &req.destination_account_id).await?;
 

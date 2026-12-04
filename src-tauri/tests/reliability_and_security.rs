@@ -172,8 +172,14 @@ async fn local_rclone_list_plan_copy_and_verify_sizes_match() {
     fs::write(src_dir.join("alpha.txt"), b"alpha-12345").unwrap();
     fs::write(src_dir.join("nested/beta.bin"), b"beta-payload-987654").unwrap();
 
-    let src_section = format!("[local_src]\ntype = alias\nremote = {}\n", src_dir.display());
-    let dst_section = format!("[local_dst]\ntype = alias\nremote = {}\n", dst_dir.display());
+    let src_section = format!(
+        "[local_src]\ntype = alias\nremote = {}\n",
+        src_dir.display()
+    );
+    let dst_section = format!(
+        "[local_dst]\ntype = alias\nremote = {}\n",
+        dst_dir.display()
+    );
 
     let top_page = rclone_list_items(&rclone, &src_section, "local_src", "/")
         .await
@@ -196,12 +202,7 @@ async fn local_rclone_list_plan_copy_and_verify_sizes_match() {
     assert_eq!(preview.total_bytes, 11 + 19);
 
     let cfg = EphemeralConfigFile::create(&format!("{src_section}{dst_section}")).unwrap();
-    let copy_args = build_copy_args(
-        "local_src:",
-        "local_dst:",
-        MigrationConflictPolicy::Skip,
-        2,
-    );
+    let copy_args = build_copy_args("local_src:", "local_dst:", MigrationConflictPolicy::Skip, 2);
     let (_tx, cancel_rx) = watch::channel(false);
     rclone
         .run_streaming_with_config(&cfg, RcloneSubcommand::Copy, &copy_args, cancel_rx, |_| {})

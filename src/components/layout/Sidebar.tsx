@@ -1,5 +1,4 @@
 import {
-  Activity,
   AlertTriangle,
   ArrowLeftRight,
   Cloud,
@@ -14,6 +13,7 @@ import {
   Stethoscope,
   type LucideIcon,
 } from "lucide-react";
+import cloudBridgeLogo from "@/assets/cloudbridge-logo.png";
 import { cn } from "@/lib/utils";
 import { NAV_ITEMS, type AppRoute } from "@/types/navigation";
 
@@ -47,9 +47,11 @@ export function Sidebar({ activeRoute, onSelectRoute }: SidebarProps) {
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-5 py-4">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-primary)] text-white shadow-sm">
-          <Activity className="h-5 w-5" aria-hidden="true" />
-        </div>
+        <img
+          src={cloudBridgeLogo}
+          alt="CloudBridge logo"
+          className="h-9 w-9 shrink-0 rounded-lg shadow-sm"
+        />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">
             CloudBridge
