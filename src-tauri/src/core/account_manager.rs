@@ -292,32 +292,7 @@ impl AccountManager {
     /// Loads the account's secret from the OS keyring and automatically refreshes OAuth tokens
     /// if they are within 5 minutes of expiry (when a refresh token and client_id are present).
     pub async fn ensure_fresh_secret(&self, account_id: &str) -> AppResult<String> {
-        let account = self.db.get_account(account_id)?;
-        let kind = ProviderKind::parse(&account.provider)?;
-        let secret = self.credentials.load_secret(&account.credential_ref)?;
-
-        let token_endpoint = match kind {
-            ProviderKind::OneDrive => ONEDRIVE_TOKEN_ENDPOINT,
-            ProviderKind::GoogleDrive => GDRIVE_TOKEN_ENDPOINT,
-            ProviderKind::Mega => return Ok(secret),
-        };
-
-        if let Ok(bundle) = serde_json::from_str::<OAuthTokenBundle>(&secret) {
-            if is_token_expiring_soon(&bundle, 300)
-                && bundle.refresh_token.is_some()
-                && !bundle.client_id.trim().is_empty()
-            {
-                if let Ok(refreshed) = refresh_oauth_token(token_endpoint, &bundle).await {
-                    let updated_payload = serde_json::to_string(&refreshed)
-                        .map_err(|e| AppError::Internal(e.to_string()))?;
-                    self.credentials
-                        .store_secret(&account.credential_ref, &updated_payload)?;
-                    return Ok(updated_payload);
-                }
-            }
-        }
-
-        Ok(secret)
+        load_fresh_secret(&self.db, &self.credentials, account_id).await
     }
 
     pub async fn validate_account(&self, account_id: &str) -> AppResult<AccountRecord> {
@@ -394,6 +369,39 @@ fn open_system_browser(url: &str) -> AppResult<()> {
             "Failed to launch system browser: {e}"
         ))),
     }
+}
+
+/// Loads an account secret from the OS keyring and refreshes custom-client OAuth tokens
+/// when they are within 5 minutes of expiry.
+pub async fn load_fresh_secret(
+    db: &DatabaseManager,
+    credentials: &CredentialManager,
+    account_id: &str,
+) -> AppResult<String> {
+    let account = db.get_account(account_id)?;
+    let kind = ProviderKind::parse(&account.provider)?;
+    let secret = credentials.load_secret(&account.credential_ref)?;
+
+    let token_endpoint = match kind {
+        ProviderKind::OneDrive => ONEDRIVE_TOKEN_ENDPOINT,
+        ProviderKind::GoogleDrive => GDRIVE_TOKEN_ENDPOINT,
+        ProviderKind::Mega => return Ok(secret),
+    };
+
+    if let Ok(bundle) = serde_json::from_str::<OAuthTokenBundle>(&secret) {
+        if is_token_expiring_soon(&bundle, 300)
+            && bundle.refresh_token.is_some()
+            && !bundle.client_id.trim().is_empty()
+        {
+            let refreshed = refresh_oauth_token(token_endpoint, &bundle).await?;
+            let updated_payload = serde_json::to_string(&refreshed)
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+            credentials.store_secret(&account.credential_ref, &updated_payload)?;
+            return Ok(updated_payload);
+        }
+    }
+
+    Ok(secret)
 }
 
 #[cfg(test)]

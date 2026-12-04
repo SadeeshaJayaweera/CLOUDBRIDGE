@@ -240,6 +240,8 @@ impl RcloneProcessManager {
             .ok_or_else(|| AppError::Rclone("Missing stderr pipe".to_string()))?;
         let mut reader = BufReader::new(stderr).lines();
 
+        let mut last_error_lines: Vec<String> = Vec::new();
+
         loop {
             tokio::select! {
                 _ = cancel_rx.changed() => {
@@ -250,7 +252,17 @@ impl RcloneProcessManager {
                 }
                 line_res = reader.next_line() => {
                     match line_res {
-                        Ok(Some(line)) => on_line(&line),
+                        Ok(Some(line)) => {
+                            // WHY: Capture non-stats stderr lines so failed streaming transfers
+                            // return the real Rclone/provider error instead of only an exit code.
+                            if !line.trim_start().starts_with('{') && !line.trim().is_empty() {
+                                if last_error_lines.len() >= 8 {
+                                    last_error_lines.remove(0);
+                                }
+                                last_error_lines.push(line.clone());
+                            }
+                            on_line(&line);
+                        }
                         Ok(None) => break,
                         Err(e) => {
                             let _ = child.kill().await;
@@ -267,8 +279,13 @@ impl RcloneProcessManager {
             .map_err(|e| AppError::Rclone(format!("Failed waiting for rclone exit: {e}")))?;
 
         if !status.success() {
+            let detail = if last_error_lines.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", last_error_lines.join(" | "))
+            };
             return Err(AppError::Rclone(format!(
-                "Rclone transfer exited with status {status}"
+                "Rclone transfer exited with status {status}{detail}"
             )));
         }
 

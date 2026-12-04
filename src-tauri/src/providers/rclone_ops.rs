@@ -61,8 +61,20 @@ async fn rclone_list_items_opts(
 ) -> AppResult<ListPage> {
     let cfg = EphemeralConfigFile::create(remote_section)?;
     let target = format_remote_target(remote_name, folder_path)?;
-    let mut args = vec![target, "--hash".to_string(), "--fast-list".to_string()];
+    // WHY: Passing --fast-list on single-folder lsjson causes Google Drive to recursively list
+    // the entire drive, triggering 403 RATE_LIMIT_EXCEEDED on Rclone's shared OAuth client.
+    // Bounding low-level retries ensures rate-limit/auth errors surface immediately instead of
+    // hanging past the 30s command timeout.
+    let mut args = vec![
+        target,
+        "--hash".to_string(),
+        "--low-level-retries".to_string(),
+        "2".to_string(),
+        "--retries".to_string(),
+        "1".to_string(),
+    ];
     if recursive {
+        args.push("--fast-list".to_string());
         args.push("--recursive".to_string());
         args.push("--files-only".to_string());
     }

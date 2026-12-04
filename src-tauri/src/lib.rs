@@ -140,6 +140,7 @@ pub fn run() {
             commands::list_sync_runs,
             commands::list_conflicts,
             commands::resolve_conflict,
+            commands::get_diagnostics,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CloudBridge Tauri application");

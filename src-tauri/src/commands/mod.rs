@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::State;
 
-use crate::core::account_manager::AccountManager;
+use crate::core::account_manager::{load_fresh_secret, AccountManager};
 use crate::core::cloud_explorer::CloudExplorer;
 use crate::db::{
     AccountRecord, ActivityLogEntry, ConflictRecord, DashboardSummary, DatabaseManager,
@@ -14,8 +14,10 @@ use crate::migration::queue::TransferQueue;
 use crate::migration::report::{generate_migration_report, MigrationReport};
 use crate::migration::verifier::{verify_transfer_integrity as run_verify, VerificationReport};
 use crate::migration::{MigrationPlanPreview, MigrationPlanRequest, MigrationPlanner};
+use crate::providers::oauth::OAuthTokenBundle;
 use crate::providers::{CloudItem, ListPage, ProviderCapabilities, ProviderKind, ProviderRegistry};
 use crate::rclone::{RcloneProcessManager, RcloneStatus};
+use crate::security::{redact_sensitive, CredentialManager};
 use crate::sync::conflict_resolver::ConflictResolver;
 use crate::sync::{CreateSyncProfileRequest, SyncDryRunPreview, SyncManager};
 
@@ -273,6 +275,141 @@ pub fn resolve_conflict(
     policy: String,
 ) -> AppResult<()> {
     resolver.resolve(&conflict_id, &policy)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountDiagnostics {
+    pub account_id: String,
+    pub display_name: String,
+    pub provider: String,
+    pub account_identifier: String,
+    pub status: String,
+    pub rclone_remote_valid: bool,
+    pub token_present: bool,
+    pub oauth_client_id_configured: bool,
+    pub root_listing_ok: bool,
+    pub root_listing_item_count: Option<usize>,
+    pub root_listing_error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsSnapshot {
+    pub rclone: RcloneStatus,
+    pub config_mode: String,
+    pub accounts: Vec<AccountDiagnostics>,
+    pub recent_logs: Vec<ActivityLogEntry>,
+}
+
+#[tauri::command]
+pub async fn get_diagnostics(
+    db: State<'_, Arc<DatabaseManager>>,
+    rclone: State<'_, Arc<RcloneProcessManager>>,
+    registry: State<'_, Arc<ProviderRegistry>>,
+    credentials: State<'_, Arc<CredentialManager>>,
+) -> AppResult<DiagnosticsSnapshot> {
+    let rclone_status = rclone.verify_version().await?;
+    let accounts = db.list_accounts()?;
+    let mut account_diags = Vec::with_capacity(accounts.len());
+
+    for account in accounts {
+        let kind = ProviderKind::parse(&account.provider);
+        let secret_res = load_fresh_secret(&db, &credentials, &account.id).await;
+        let (
+            token_present,
+            oauth_client_id_configured,
+            rclone_remote_valid,
+            root_listing_ok,
+            root_listing_item_count,
+            root_listing_error,
+        ) = match (kind, secret_res) {
+            (Ok(k), Ok(secret)) => {
+                let token_ok = !secret.trim().is_empty();
+                let client_id_ok = match k {
+                    ProviderKind::Mega => true,
+                    ProviderKind::OneDrive | ProviderKind::GoogleDrive => {
+                        serde_json::from_str::<OAuthTokenBundle>(&secret)
+                            .map(|b| !b.client_id.trim().is_empty())
+                            .unwrap_or(false)
+                    }
+                };
+                match registry.get(k) {
+                    Ok(provider) => {
+                        let remote_ok = provider
+                            .build_rclone_remote_section("cb_diag", &secret)
+                            .is_ok();
+                        match provider.list_items(&secret, "/", None).await {
+                            Ok(page) => (
+                                token_ok,
+                                client_id_ok,
+                                remote_ok,
+                                true,
+                                Some(page.items.len()),
+                                None,
+                            ),
+                            Err(err) => (
+                                token_ok,
+                                client_id_ok,
+                                remote_ok,
+                                false,
+                                None,
+                                Some(redact_sensitive(&err.to_string())),
+                            ),
+                        }
+                    }
+                    Err(err) => (
+                        token_ok,
+                        client_id_ok,
+                        false,
+                        false,
+                        None,
+                        Some(redact_sensitive(&err.to_string())),
+                    ),
+                }
+            }
+            (Err(err), _) | (_, Err(err)) => (
+                false,
+                false,
+                false,
+                false,
+                None,
+                Some(redact_sensitive(&err.to_string())),
+            ),
+        };
+
+        account_diags.push(AccountDiagnostics {
+            account_id: account.id,
+            display_name: account.display_name,
+            provider: account.provider,
+            account_identifier: account.account_identifier,
+            status: account.status,
+            rclone_remote_valid,
+            token_present,
+            oauth_client_id_configured,
+            root_listing_ok,
+            root_listing_item_count,
+            root_listing_error,
+        });
+    }
+
+    let recent_logs = db
+        .list_activity_logs(50)?
+        .into_iter()
+        .map(|mut entry| {
+            entry.message = redact_sensitive(&entry.message);
+            entry
+        })
+        .collect();
+
+    Ok(DiagnosticsSnapshot {
+        rclone: rclone_status,
+        config_mode:
+            "Ephemeral per-command rclone.conf (0700 temp dir, 0600 file, zeroed & deleted on drop)"
+                .to_string(),
+        accounts: account_diags,
+        recent_logs,
+    })
 }
 
 #[cfg(test)]

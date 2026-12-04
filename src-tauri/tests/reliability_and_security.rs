@@ -4,10 +4,14 @@ use std::time::Duration;
 
 use cloudbridge_lib::core::account_manager::AccountManager;
 use cloudbridge_lib::db::{DatabaseManager, TransferItemRecord, TransferRecord};
+use cloudbridge_lib::error::AppError;
 use cloudbridge_lib::migration::executor::{build_copy_args, MigrationExecutor};
 use cloudbridge_lib::migration::queue::TransferQueue;
 use cloudbridge_lib::migration::verifier::{build_check_args, VerificationMode};
-use cloudbridge_lib::migration::MigrationConflictPolicy;
+use cloudbridge_lib::migration::{
+    build_plan_from_items, is_rclone_dir_not_found, MigrationConflictPolicy,
+};
+use cloudbridge_lib::providers::rclone_ops::{rclone_list_items, rclone_list_recursive};
 use cloudbridge_lib::providers::{AccountValidation, ProviderKind, ProviderRegistry};
 use cloudbridge_lib::rclone::{EphemeralConfigFile, RcloneProcessManager, RcloneSubcommand};
 use cloudbridge_lib::security::{redact_sensitive, CredentialManager, InMemoryCredentialBackend};
@@ -151,4 +155,88 @@ fn redaction_strips_all_secret_fields() {
     for secret in ["abc", "def", "ghi", "jkl"] {
         assert!(!clean.contains(secret));
     }
+}
+
+#[tokio::test]
+async fn local_rclone_list_plan_copy_and_verify_sizes_match() {
+    let rclone = Arc::new(RcloneProcessManager::discover());
+    if rclone.binary_path().is_none() {
+        return;
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let src_dir = tmp.path().join("src");
+    let dst_dir = tmp.path().join("dst");
+    fs::create_dir_all(src_dir.join("nested")).unwrap();
+    fs::create_dir_all(&dst_dir).unwrap();
+    fs::write(src_dir.join("alpha.txt"), b"alpha-12345").unwrap();
+    fs::write(src_dir.join("nested/beta.bin"), b"beta-payload-987654").unwrap();
+
+    let src_section = format!("[local_src]\ntype = alias\nremote = {}\n", src_dir.display());
+    let dst_section = format!("[local_dst]\ntype = alias\nremote = {}\n", dst_dir.display());
+
+    let top_page = rclone_list_items(&rclone, &src_section, "local_src", "/")
+        .await
+        .expect("single-folder list should succeed");
+    assert_eq!(top_page.items.len(), 2);
+
+    let src_recursive = rclone_list_recursive(&rclone, &src_section, "local_src", "/")
+        .await
+        .expect("recursive source list should succeed");
+    let dst_recursive = rclone_list_recursive(&rclone, &dst_section, "local_dst", "/")
+        .await
+        .expect("recursive destination list should succeed");
+
+    let preview = build_plan_from_items(
+        &src_recursive.items,
+        &dst_recursive.items,
+        MigrationConflictPolicy::Skip,
+    );
+    assert_eq!(preview.total_files, 2);
+    assert_eq!(preview.total_bytes, 11 + 19);
+
+    let cfg = EphemeralConfigFile::create(&format!("{src_section}{dst_section}")).unwrap();
+    let copy_args = build_copy_args(
+        "local_src:",
+        "local_dst:",
+        MigrationConflictPolicy::Skip,
+        2,
+    );
+    let (_tx, cancel_rx) = watch::channel(false);
+    rclone
+        .run_streaming_with_config(&cfg, RcloneSubcommand::Copy, &copy_args, cancel_rx, |_| {})
+        .await
+        .expect("local copy should succeed");
+
+    assert_eq!(fs::metadata(dst_dir.join("alpha.txt")).unwrap().len(), 11);
+    assert_eq!(
+        fs::metadata(dst_dir.join("nested/beta.bin")).unwrap().len(),
+        19
+    );
+}
+
+#[tokio::test]
+async fn failing_rclone_call_returns_error_never_empty_list() {
+    let rclone = Arc::new(RcloneProcessManager::discover());
+    if rclone.binary_path().is_none() {
+        return;
+    }
+
+    let err = rclone_list_items(&rclone, "[other]\ntype = local\n", "missing_remote", "/")
+        .await
+        .expect_err("nonexistent remote must return Err, not an empty list");
+    assert!(!err.to_string().trim().is_empty());
+}
+
+#[test]
+fn missing_destination_treated_as_empty_only_for_dir_not_found() {
+    let dir_not_found = AppError::Rclone("Rclone exited with 3: directory not found".to_string());
+    assert!(is_rclone_dir_not_found(&dir_not_found, "/Backups"));
+    assert!(!is_rclone_dir_not_found(&dir_not_found, "/"));
+
+    let rate_limit = AppError::Rclone("403 RATE_LIMIT_EXCEEDED".to_string());
+    assert!(!is_rclone_dir_not_found(&rate_limit, "/Backups"));
+
+    let auth_err = AppError::Rclone("401 Unauthorized: invalid_grant".to_string());
+    assert!(!is_rclone_dir_not_found(&auth_err, "/Backups"));
 }

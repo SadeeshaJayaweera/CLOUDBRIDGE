@@ -90,6 +90,31 @@ export async function checkRcloneStatus(): Promise<RcloneStatus> {
   return invokeCommand<RcloneStatus>("check_rclone_status");
 }
 
+export interface AccountDiagnostics {
+  accountId: string;
+  displayName: string;
+  provider: string;
+  accountIdentifier: string;
+  status: string;
+  rcloneRemoteValid: boolean;
+  tokenPresent: boolean;
+  oauthClientIdConfigured: boolean;
+  rootListingOk: boolean;
+  rootListingItemCount: number | null;
+  rootListingError: string | null;
+}
+
+export interface DiagnosticsSnapshot {
+  rclone: RcloneStatus;
+  configMode: string;
+  accounts: AccountDiagnostics[];
+  recentLogs: ActivityLogEntry[];
+}
+
+export async function getDiagnostics(): Promise<DiagnosticsSnapshot> {
+  return invokeCommand<DiagnosticsSnapshot>("get_diagnostics");
+}
+
 export async function listProviderCapabilities(): Promise<ProviderCapabilities[]> {
   return invokeCommand<ProviderCapabilities[]>("list_provider_capabilities");
 }
@@ -98,14 +123,22 @@ export async function listAccounts(): Promise<AccountRecord[]> {
   return invokeCommand<AccountRecord[]>("list_accounts");
 }
 
-export function extractErrorMessage(err: unknown, fallback = "Operation failed"): string {
-  if (err instanceof Error) return err.message;
+export function extractErrorMessage(err: unknown, fallback = "Unknown error"): string {
+  if (err instanceof Error && err.message.trim().length > 0) return err.message;
   if (typeof err === "string" && err.trim().length > 0) return err;
-  if (typeof err === "object" && err !== null && "message" in err) {
-    const msg = (err as { message?: unknown }).message;
-    if (typeof msg === "string" && msg.trim().length > 0) return msg;
+  if (typeof err === "object" && err !== null) {
+    if ("message" in err) {
+      const msg = (err as { message?: unknown }).message;
+      if (typeof msg === "string" && msg.trim().length > 0) return msg;
+    }
+    try {
+      const serialized = JSON.stringify(err);
+      if (serialized && serialized !== "{}") return serialized;
+    } catch {
+      // ignore circular error objects
+    }
   }
-  return fallback;
+  return err !== undefined && err !== null ? String(err) : fallback;
 }
 
 export async function connectOAuthAccount(
