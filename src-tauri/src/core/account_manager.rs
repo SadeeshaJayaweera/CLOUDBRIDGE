@@ -394,8 +394,8 @@ pub async fn load_fresh_secret(
             && !bundle.client_id.trim().is_empty()
         {
             let refreshed = refresh_oauth_token(token_endpoint, &bundle).await?;
-            let updated_payload = serde_json::to_string(&refreshed)
-                .map_err(|e| AppError::Internal(e.to_string()))?;
+            let updated_payload =
+                serde_json::to_string(&refreshed).map_err(|e| AppError::Internal(e.to_string()))?;
             credentials.store_secret(&account.credential_ref, &updated_payload)?;
             return Ok(updated_payload);
         }

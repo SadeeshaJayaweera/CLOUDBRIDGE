@@ -106,6 +106,10 @@ pub fn run() {
             app.manage(transfer_queue);
             app.manage(sync_manager);
             app.manage(conflict_resolver);
+            // WHY: Ensure the macOS Dock and window icon display the CloudBridge logo in dev and bundled runs.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_icon(tauri::include_image!("icons/icon.png"));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
