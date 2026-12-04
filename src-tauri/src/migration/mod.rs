@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::account_manager::load_fresh_secret;
 use crate::core::cloud_explorer::normalize_cloud_path;
 use crate::db::DatabaseManager;
 use crate::error::{AppError, AppResult};
@@ -100,8 +101,10 @@ impl MigrationPlanner {
             .registry
             .get(ProviderKind::parse(&dst_acct.provider)?)?;
 
-        let src_secret = self.credentials.load_secret(&src_acct.credential_ref)?;
-        let dst_secret = self.credentials.load_secret(&dst_acct.credential_ref)?;
+        // WHY: Refresh custom-client OAuth tokens before running Rclone migration planning.
+        let src_secret = load_fresh_secret(&self.db, &self.credentials, &req.source_account_id).await?;
+        let dst_secret =
+            load_fresh_secret(&self.db, &self.credentials, &req.destination_account_id).await?;
 
         let src_path = normalize_cloud_path(&req.source_path)?;
         let dst_path = normalize_cloud_path(&req.destination_path)?;
@@ -114,14 +117,8 @@ impl MigrationPlanner {
         let (dst_items, dst_missing) =
             match rclone_list_recursive(&self.rclone, &dst_section, "cb_dst", &dst_path).await {
                 Ok(page) => (page.items, false),
-                Err(err) => {
-                    let msg = err.to_string().to_lowercase();
-                    if msg.contains("directory not found") || msg.contains("object not found") {
-                        (Vec::new(), true)
-                    } else {
-                        return Err(err);
-                    }
-                }
+                Err(err) if is_rclone_dir_not_found(&err, &dst_path) => (Vec::new(), true),
+                Err(err) => return Err(err),
             };
 
         let mut preview = build_plan_from_items(&src_page.items, &dst_items, req.conflict_policy);
@@ -133,6 +130,17 @@ impl MigrationPlanner {
         }
         Ok(preview)
     }
+}
+
+/// Returns true only when Rclone specifically reports a missing non-root destination directory.
+/// Auth, rate-limit, network, and root-folder errors must never be masked as empty.
+pub fn is_rclone_dir_not_found(err: &AppError, normalized_path: &str) -> bool {
+    // WHY: Root ("/") always exists on a valid remote; an error on "/" indicates auth/network/quota failure.
+    if normalized_path == "/" {
+        return false;
+    }
+    let msg = err.to_string().to_lowercase();
+    msg.contains("directory not found")
 }
 
 pub fn build_plan_from_items(

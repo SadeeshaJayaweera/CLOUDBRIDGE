@@ -33,6 +33,8 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
       setItems(page.items);
       setCurrentPath(path);
     } catch (err) {
+      // WHY: Clear stale items and surface the real backend error instead of showing "empty folder".
+      setItems([]);
       setError(extractErrorMessage(err, "Failed to list cloud folder"));
     } finally {
       setLoading(false);
@@ -175,7 +177,14 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
           </Button>
         </form>
 
-        {error ? <p className="text-xs text-red-500">{error}</p> : null}
+        {error ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-500"
+          >
+            {error}
+          </div>
+        ) : null}
 
         {loading && items.length === 0 ? (
           <EmptyState
@@ -183,7 +192,7 @@ export function CloudExplorerView({ accounts }: CloudExplorerViewProps) {
             title="Loading remote folder..."
             description="Fetching files and folders from the selected cloud provider."
           />
-        ) : items.length === 0 ? (
+        ) : error ? null : items.length === 0 ? (
           <EmptyState
             icon={FolderOpen}
             title="This folder is empty"

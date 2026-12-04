@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::core::account_manager::load_fresh_secret;
 use crate::db::DatabaseManager;
 use crate::error::AppResult;
 use crate::providers::{CloudItem, ListPage, ProviderKind, ProviderRegistry};
@@ -35,7 +36,8 @@ impl CloudExplorer {
         let account = self.db.get_account(account_id)?;
         let kind = ProviderKind::parse(&account.provider)?;
         let provider = self.registry.get(kind)?;
-        let secret = self.credentials.load_secret(&account.credential_ref)?;
+        // WHY: Ensure expired OAuth access tokens are refreshed and persisted before Rclone runs.
+        let secret = load_fresh_secret(&self.db, &self.credentials, account_id).await?;
         provider.list_items(&secret, &normalized, cursor).await
     }
 
@@ -44,7 +46,7 @@ impl CloudExplorer {
         let account = self.db.get_account(account_id)?;
         let kind = ProviderKind::parse(&account.provider)?;
         let provider = self.registry.get(kind)?;
-        let secret = self.credentials.load_secret(&account.credential_ref)?;
+        let secret = load_fresh_secret(&self.db, &self.credentials, account_id).await?;
         provider.create_folder(&secret, &normalized).await
     }
 }
